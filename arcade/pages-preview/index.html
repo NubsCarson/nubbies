@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en" class="arcade-layout">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:49553 ws://127.0.0.1:49554 https: wss:; media-src 'self' blob:; worker-src 'self'; img-src 'self' data:; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Nubbies Arcade</title>
+<link rel="icon" type="image/webp" href="assets/favicon.webp">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="poiqemon/local.css">
+<link rel="stylesheet" href="assets/interface-audio.css">
+<link rel="stylesheet" href="assets/portal-footer.css">
+<link rel="stylesheet" href="assets/portal-header.css">
+<link rel="stylesheet" href="./match.css">
+<link rel="stylesheet" href="assets/portal-theme.css">
+</head>
+<body data-ui="arcade" data-cartridge-source="inscription">
+<header id="portal-header" data-home="../" aria-label="Site navigation"></header>
+<script src="assets/portal-header.js"></script>
+<div class="page-stack">
+
+<div class="device">
+  <div class="screen-assembly">
+    <div class="screen-frame">
+      <div class="bezel-mark" aria-hidden="true">DOT MATRIX DISPLAY</div>
+      <span class="power-led" aria-hidden="true"></span>
+      <div class="lcd">
+        <canvas id="lcd" width="160" height="144" aria-label="Game Boy screen"></canvas>
+        <button class="lcd-overlay" id="lcd-overlay" type="button" aria-label="Choose a cartridge" aria-controls="cart-tray">
+          <span class="lcd-logo" aria-hidden="true"></span>
+          <span class="lcd-msg-main">NO CARTRIDGE</span>
+          <span class="lcd-msg-sub">Choose a cartridge</span>
+        </button>
+      </div>
+    </div>
+    <div class="brand"><span class="brand-name">Nubbies</span> <em>Arcade</em></div>
+  </div>
+
+  <div class="upload">
+    <button id="open-cart-tray" class="chain-btn cart-btn" type="button">CARTRIDGES</button>
+    <button id="open-save-center" class="chain-btn" type="button">SAVE CENTER</button>
+    <button id="reset" class="metal-btn" type="button">RESET</button>
+    <button id="leave-match" class="metal-btn" type="button" hidden>LEAVE MATCH</button>
+  </div>
+
+  <div class="panel">
+    <div class="legend">
+      <div class="legend-row">
+        <button type="button" class="key-cap" data-key="up" aria-label="Up">↑</button>
+        <button type="button" class="key-cap" data-key="down" aria-label="Down">↓</button>
+        <button type="button" class="key-cap" data-key="left" aria-label="Left">←</button>
+        <button type="button" class="key-cap" data-key="right" aria-label="Right">→</button>
+        <span class="legend-sep">·</span>
+        <span class="legend-label">D-PAD</span>
+      </div>
+      <div class="legend-row">
+        <button type="button" class="key-cap" data-key="a" aria-label="A (X key)">X</button>
+        <span class="legend-label">A</span>
+        <span class="legend-sep">·</span>
+        <button type="button" class="key-cap" data-key="b" aria-label="B (Z key)">Z</button>
+        <span class="legend-label">B</span>
+      </div>
+      <div class="legend-row">
+        <div class="key-pair">
+          <button type="button" class="key-cap" data-key="start" aria-label="Start (Enter key)">Enter</button>
+          <span class="legend-label">START</span>
+        </div>
+        <div class="key-pair">
+          <button type="button" class="key-cap" data-key="select" aria-label="Select (Shift key)">Shift</button>
+          <span class="legend-label">SELECT</span>
+        </div>
+      </div>
+    </div>
+    <div class="touchpad" role="group" aria-label="Game controls">
+      <div class="tp-dpad" id="tp-dpad">
+        <button type="button" class="tp-dpad-btn tp-up" data-key="up" aria-label="Up" aria-keyshortcuts="ArrowUp"></button>
+        <button type="button" class="tp-dpad-btn tp-down" data-key="down" aria-label="Down" aria-keyshortcuts="ArrowDown"></button>
+        <button type="button" class="tp-dpad-btn tp-left" data-key="left" aria-label="Left" aria-keyshortcuts="ArrowLeft"></button>
+        <button type="button" class="tp-dpad-btn tp-right" data-key="right" aria-label="Right" aria-keyshortcuts="ArrowRight"></button>
+        <div class="tp-dpad-center"></div>
+      </div>
+      <div class="tp-ab">
+        <button type="button" class="tp-btn tp-b" data-key="b" aria-label="B" aria-keyshortcuts="Z"><span>B</span></button>
+        <button type="button" class="tp-btn tp-a" data-key="a" aria-label="A" aria-keyshortcuts="X"><span>A</span></button>
+      </div>
+      <div class="tp-startsel">
+        <button type="button" class="tp-pill" data-key="select" aria-label="Select" aria-keyshortcuts="Shift"><span>SELECT</span></button>
+        <button type="button" class="tp-pill" data-key="start" aria-label="Start" aria-keyshortcuts="Enter"><span>START</span></button>
+      </div>
+    </div>
+    <div class="volume-dial" id="volume-dial" role="button" tabindex="0" aria-label="Game volume" title="Cycle volume">
+      <div class="dial-knob" id="dial-knob">
+        <div class="dial-indicator"></div>
+      </div>
+      <div class="dial-label">VOLUME</div>
+    </div>
+  </div>
+</div>
+
+<div class="arcade-footer" aria-label="Arcade tools">
+  <button type="button" id="open-about">About &amp; credits</button>
+  <button type="button" id="open-gateway-settings">Settings</button>
+</div>
+</div><!-- /.page-stack -->
+
+<!-- ============ CARTRIDGE TRAY (slides up from bottom) ============ -->
+<div class="cart-tray-backdrop" id="cart-tray-backdrop" hidden></div>
+<div class="cart-tray" id="cart-tray" hidden inert>
+  <input type="file" id="solo-rom-file" accept=".gb" hidden>
+  <div class="cart-tray-handle">
+    <div class="cart-tray-handle-bar"></div>
+    <button class="cart-tray-close" id="cart-tray-close" aria-label="Close">✕</button>
+  </div>
+  <div class="cart-tray-title">◆ AVAILABLE CARTRIDGES ◆</div>
+  <div class="cart-tray-cards">
+    <button class="cart" type="button" data-cart-id="marioland-rev1" aria-label="Insert Super Mario Land Rev 1">
+      <span class="cart-top" aria-hidden="true"></span>
+      <span class="cart-label">
+        <img src="assets/marioland-title.png" width="160" height="144" alt="">
+      </span>
+      <span class="cart-id">SOLO</span>
+    </button>
+    <a class="cart" href="?game=pacman" data-link-game="pacman" aria-label="Pac-Man, two-player Game Link">
+      <span class="cart-top" aria-hidden="true"></span>
+      <span class="cart-label"><img src="assets/pacman-cart-title.png" width="160" height="144" alt=""></span>
+      <span class="cart-id">2 PLAYERS</span>
+    </a>
+    <a class="cart" href="?game=deluxe" data-link-game="deluxe" aria-label="Super Mario Bros. Deluxe, two-player Game Link">
+      <span class="cart-top" aria-hidden="true"></span>
+      <span class="cart-label"><img src="assets/deluxe-cart-title.png" width="160" height="144" alt=""></span>
+      <span class="cart-id">2 PLAYERS</span>
+    </a>
+  </div>
+  <div class="cart-tray-hint">
+    <a href="https://browser.iqlabs.dev/4Af6hgPT1TasKGMPXH9mP2dBynYQVwUtFV3e3RGMY9uo/" target="_blank" rel="noopener noreferrer">Play more on Zo’s original PoiQemon ↗</a>
+  </div>
+</div>
+
+<dialog id="save-center" class="modal-window" aria-labelledby="modal-title">
+  <div class="modal-titlebar">
+    <span class="modal-title" id="modal-title">◆ SAVE CENTER</span>
+    <form method="dialog"><button class="modal-close" aria-label="Close">✕</button></form>
+  </div>
+  <div class="modal-body">
+    <div class="modal-section">
+      <div class="modal-row">
+        <span class="modal-k">GAME</span>
+        <span class="modal-v">Super Mario Land · Rev 1</span>
+      </div>
+      <div class="modal-row">
+        <span class="modal-k">STORAGE</span>
+        <span class="modal-v">This browser</span>
+      </div>
+    </div>
+    <div class="modal-section modal-actions">
+      <button class="chain-btn" id="sc-save" type="button">SAVE GAME</button>
+      <button class="chain-btn" id="sc-load" type="button">LOAD GAME</button>
+    </div>
+    <div class="modal-log" id="sc-status" role="status"></div>
+  </div>
+</dialog>
+
+
+
+<dialog id="arcade-about" class="modal-window" aria-labelledby="about-title">
+  <div class="modal-titlebar">
+    <span class="modal-title" id="about-title">◆ ABOUT NUBBIES ARCADE</span>
+    <form method="dialog"><button class="modal-close" aria-label="Close credits">✕</button></form>
+  </div>
+  <div class="modal-body">
+    <p><strong><a href="https://github.com/zo-sol" target="_blank" rel="noopener noreferrer">Zo</a></strong> created the original artwork, cabinet, and browser emulator setup for <a href="https://browser.iqlabs.dev/4Af6hgPT1TasKGMPXH9mP2dBynYQVwUtFV3e3RGMY9uo/" target="_blank" rel="noopener noreferrer">PoiQemon</a>.</p>
+    <p>Zo also created the <strong><a href="https://github.com/IQCoreTeam" target="_blank" rel="noopener noreferrer">IQ Labs protocol</a></strong> and published the original arcade on Solana through IQ Pages.</p>
+    <p><strong><a href="https://github.com/NubsCarson" target="_blank" rel="noopener noreferrer">NubsCarson</a></strong> added Super Mario Land, Pac-Man, and Mario Deluxe to the tray, plus two-player Game Link and the holder lobby.</p>
+    <p>Game Boy DMG-01 hardware scan by <a href="https://commons.wikimedia.org/wiki/File:DMG-01.jpg" target="_blank" rel="noopener noreferrer">Chrisweird</a>, cropped and resized for this cabinet under <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>.</p>
+    <p>Thanks to <strong><a href="https://x.com/KingTerryOnIQ" target="_blank" rel="noopener noreferrer">King Terry</a></strong> for inspiring NFT-holder play.</p>
+    <p><strong>IQ Labs handles match setup. WebRTC carries live play.</strong> The local preview writes encrypted invites and connection details to a local Solana test network and reads them back when players connect. <a href="https://github.com/IQCoreTeam/iqlabs-solana-sdk#core-concepts" target="_blank" rel="noopener noreferrer">IQ Labs SDK</a></p>
+  </div>
+</dialog>
+
+<dialog id="link-dialog" class="modal-window" aria-labelledby="link-title">
+  <div class="modal-titlebar">
+    <span class="modal-title" id="link-title">◆ MULTIPLAYER</span>
+    <form method="dialog"><button class="modal-close" aria-label="Close multiplayer">✕</button></form>
+  </div>
+  <div class="modal-body">
+    <p id="link-status" role="status"></p>
+    <button class="chain-btn" type="button" id="create-link">Connect wallet &amp; create invite</button>
+    <button class="chain-btn" type="button" id="join-link" hidden>Connect wallet &amp; join</button>
+    <div id="link-share" hidden>
+      <label><span id="link-value-label">Invite link</span><input id="link-value" readonly></label>
+      <button class="metal-btn" type="button" id="copy-link">Copy</button>
+    </div>
+  </div>
+</dialog>
+<dialog id="gateway-settings" class="modal-window" aria-labelledby="gateway-title">
+  <div class="modal-titlebar">
+    <span class="modal-title" id="gateway-title">◆ CONNECTION SETTINGS</span>
+    <form method="dialog"><button class="modal-close" aria-label="Close settings">✕</button></form>
+  </div>
+  <form class="modal-body" id="gateway-form" novalidate>
+    <p>Cartridges and match data try IQ gateways first. Solana RPC verifies wallet signatures, sends transactions and covers missing data.</p>
+    <label>IQ gateway<input type="url" id="gateway-primary" placeholder="https://gateway.iqlabs.dev" autocomplete="off"></label>
+    <label>Fallback gateways <small>One HTTPS address per line</small><textarea id="gateway-fallbacks" rows="3" spellcheck="false"></textarea></label>
+    <label>Solana RPC <small>Optional. Leave blank to use the default. Use a browser-safe HTTPS endpoint.</small>
+      <input type="url" id="solana-rpc" autocomplete="off" spellcheck="false" autocapitalize="none">
+    </label>
+    <p id="gateway-status" role="status"></p>
+    <button class="chain-btn" id="gateway-save" type="submit">Save settings</button>
+    <button class="metal-btn" id="gateway-reset" type="button">Reset to default</button>
+  </form>
+</dialog>
+<footer id="portal-footer" aria-label="Site footer"></footer>
+<script src="assets/portal-footer.js"></script>
+<script type="module" src="./match.js"></script>
+<script src="binjgb.js"></script>
+<script src="poiqemon/player.js"></script>
+<script src="poiqemon/app.js"></script>
+<script src="poiqemon/cart.js"></script>
+<script src="assets/interface-audio.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+*.gb
+*.gbc
+*.gba
+*.nes
+*.rom
+wallets.json
+*keypair*.json
+arweave-upload/
+nubbies-creator-folder/
+creator-folder/
+roms/
+/local/

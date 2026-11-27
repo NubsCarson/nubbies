@@ -1,0 +1,161 @@
+import {Connection,PublicKey,iq} from "./chain-sdk.js";
+import {readFromGateway} from "./gateway.js";
+import {configureNetwork} from "./connection-settings.js";
+import {decodeCartridge} from "./cartridge.js";
+import {coreProgramId,replyRoot,replyTable,signaturePattern} from "./protocol.js";
+import {discoverReply} from "./replies.js";
+
+export const config=await fetch(new URL("./config.json",import.meta.url)).then(r=>r.json());
+const rpcUrl=new URL(config.rpc);
+const local=rpcUrl.hostname==="127.0.0.1"&&location.hostname==="127.0.0.1";
+if(!local&&(rpcUrl.protocol!=="https:"||new URL(config.gateway).protocol!=="https:")) {
+  throw Error("The arcade requires secure Solana and IQ endpoints.");
+}
+const mainnetGenesis="5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+function createReadConnection(rpc){
+  return new Connection(rpc,{
+    commitment:"confirmed",
+    fetch(input,options){
+      const deadline=AbortSignal.timeout(12000);
+      return fetch(input,{...options,signal:options?.signal?AbortSignal.any([options.signal,deadline]):deadline});
+    },
+  });
+}
+const defaultReads=createReadConnection(config.rpc);
+let connection, readConnection;
+configureNetwork(config,{
+  applyRpc(rpc){
+    connection=new Connection(rpc,{commitment:"confirmed",wsEndpoint:rpc===config.rpc?config.wsEndpoint:undefined});
+    readConnection=rpc===config.rpc?defaultReads:createReadConnection(rpc);
+    iq.setRpcUrl(rpc);
+  },
+  async checkRpc(rpc){
+    const [actual,expected]=await Promise.all([
+      createReadConnection(rpc).getGenesisHash(),
+      local?defaultReads.getGenesisHash():mainnetGenesis,
+    ]).catch(()=>{
+      throw Error("Couldn’t reach that RPC from this browser. Check the URL and browser access.");
+    });
+    if(actual!==expected)throw Error("That RPC is on a different Solana network.");
+  },
+});
+const nftProgram=new PublicKey(coreProgramId);
+const encoder=new TextEncoder();
+const decoder=new TextDecoder();
+
+async function readInscription(signature) {
+  if(!signaturePattern.test(signature))throw Error("Invalid inscription signature.");
+  const {data}=await iq.reader.readCodeIn(signature,local?"heavy":undefined);
+  if(typeof data!=="string")throw Error("The inscription is empty.");
+  return data;
+}
+
+export async function readCartridge(id) {
+  const entry=config.cartridges[id];
+  if(!entry||!signaturePattern.test(entry.signature)||!Number.isSafeInteger(entry.size)||entry.size<1||entry.size>2*1024*1024) {
+    throw Error("No valid cartridge inscription configured.");
+  }
+  const cached=await readFromGateway("/data/"+entry.signature,record=>decodeCartridge(entry,record?.data));
+  return new File([cached??await decodeCartridge(entry,await readInscription(entry.signature))],entry.filename);
+}
+
+async function checkAccess(wallet) {
+  if(config.access==="open")return;
+  const entries=await readConnection.getProgramAccounts(nftProgram,{
+    commitment:"confirmed",
+    dataSlice:{offset:0,length:66},
+    filters:[{memcmp:{offset:1,bytes:wallet.toBase58()}},{memcmp:{offset:34,bytes:config.collection}}]
+  }).catch(cause=>{
+    throw new Error("Couldn’t check Nubbies ownership. Try again in a moment.",{cause});
+  });
+  if(!entries.some(({account})=>account.data.length===66&&account.data[0]===1&&account.data[33]===2)){
+    throw Error("This wallet does not hold a pass from the arcade collection.");
+  }
+}
+
+export async function connectPlayer() {
+  const wallet=window.phantom?.solana??window.solflare??window.solana;
+  if(!wallet?.connect||!wallet.signTransaction||!wallet.signAllTransactions)throw Error("Open the arcade in a browser with a Solana wallet.");
+  const {publicKey}=await wallet.connect();
+  const signer={publicKey:new PublicKey(publicKey.toString()),signTransaction:wallet.signTransaction.bind(wallet),signAllTransactions:wallet.signAllTransactions.bind(wallet)};
+  await checkAccess(signer.publicKey);
+  return signer;
+}
+
+export function randomSecret(){
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+}
+function roomKey(secret) {
+  if(!/^[a-f\d]{64}$/.test(secret))throw Error("This invite is missing its room key.");
+  return crypto.subtle.importKey("raw",Uint8Array.from(secret.match(/../g),n=>parseInt(n,16)),"AES-GCM",false,["encrypt","decrypt"]);
+}
+const encode=bytes=>btoa(String.fromCharCode(...bytes));
+const decode=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+
+async function hashText(text) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(text))),
+    byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+
+export async function writeSignal(signer,secret,message) {
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},await roomKey(secret),encoder.encode(JSON.stringify(message))));
+  const payload=JSON.stringify({iv:encode(iv),ciphertext:encode(ciphertext)});
+  // The signed Code In instruction commits to the encrypted bytes in its filename.
+  const filename="arcade-link-"+await hashText(payload)+".json";
+  return iq.writer.codeIn({connection,signer},payload,filename,0,"json",undefined,"medium");
+}
+
+export async function readSignal(signature,secret,kind) {
+  if(!signaturePattern.test(signature))throw Error("Invalid connection record.");
+  const item=await readConnection.getTransaction(signature,{commitment:"confirmed",maxSupportedTransactionVersion:0});
+  if(!item?.meta||item.meta.err) throw Error("This connection record is not confirmed yet.");
+  const author=item.transaction.message.getAccountKeys().get(0);
+  if(!author||!item.transaction.message.isAccountSigner(0))throw Error("The record has no verified wallet signature.");
+  await checkAccess(author);
+  let filename;
+  const cached=await readFromGateway("/data/"+signature,async record=>{
+    if(record?.signature!==signature||typeof record.data!=="string"||record.data.length>128*1024)return null;
+    filename??=iq.reader.readInventoryMetadata(signature)
+      .then(({metadata})=>JSON.parse(metadata).filename)
+      .catch(()=>null);
+    const pinned=await filename;
+    return pinned&&pinned==="arcade-link-"+await hashText(record.data)+".json"?record.data:null;
+  });
+  const payload=cached??(await iq.reader.readUserInventoryCodeInFromTx(item,local?"heavy":undefined)).data;
+  if(typeof payload!=="string")throw Error("The inscription is empty.");
+  const {iv,ciphertext}=JSON.parse(payload);
+  const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(iv)},await roomKey(secret),decode(ciphertext))
+    .catch(()=>{throw Error("This connection record belongs to another room.");});
+  const message=JSON.parse(decoder.decode(clear));
+  if(message.kind!==kind||message.description?.type!==kind||typeof message.description.sdp!=="string"||message.description.sdp.length>65536||
+    !["pacman","deluxe"].includes(message.game)||!Number.isSafeInteger(message.expires)||Date.now()>message.expires||
+    message.expires>Date.now()+30*60*1000) throw Error("Invalid or expired connection record.");
+  return {author:author.toBase58(),message};
+}
+
+
+const rootSeed=iq.utils.toSeedBytes(replyRoot);
+const tableSeed=iq.utils.toSeedBytes(replyTable);
+const table=iq.contract.getTablePda(iq.contract.getDbRootPda(rootSeed),tableSeed);
+
+export async function announceAnswer(signer,secret,offer,signature) {
+  const room=await hashText(secret+":"+offer);
+  const row=JSON.stringify({id:crypto.randomUUID(),room,answer:signature});
+  await iq.writer.writeRow(connection,signer,rootSeed,tableSeed,row);
+}
+
+export async function findAnswer(secret,offer,validate,signal){
+  const room=await hashText(secret+":"+offer);
+  return discoverReply({
+    room,validate,signal,
+    readCached:()=>readFromGateway("/table/"+table.toBase58()+"/rows?limit=30",record=>
+      Array.isArray(record)?record:Array.isArray(record?.rows)?record.rows:null,signal),
+    readOfferSlot:async()=>{
+      const {value:[status]}=await readConnection.getSignatureStatuses([offer],{searchTransactionHistory:true});
+      return status?.slot;
+    },
+    readSignatures:options=>readConnection.getSignaturesForAddress(table,options,"confirmed"),
+    readRows:signatures=>iq.reader.readTableRows(table,{signatures,speed:local?"heavy":"medium"}),
+  });
+}

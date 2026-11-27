@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#24366e">
+<meta name="description" content="Make a Nubbies profile picture or play the Nubbies Arcade.">
+<title>Nubbies</title>
+<link rel="stylesheet" href="assets/interface-audio.css">
+<link rel="stylesheet" href="assets/portal-footer.css">
+<link rel="stylesheet" href="assets/portal-header.css">
+<style>
+@font-face { font-family: Terminal; src: url("assets/home-terminal.ttf") format("truetype"); font-display: swap; }
+:root {
+  color-scheme: light;
+  --metal: #e9e9db;
+  --ink: #162f38;
+  --nav: Terminal, "Courier New", monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  color: var(--ink);
+  background: #24366e url("assets/portal-poster.webp") center / cover fixed;
+  font-family: var(--nav);
+}
+#sky {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+}
+header, main, footer { position: relative; z-index: 1; }
+a { color: inherit; }
+a:focus-visible { outline: 3px solid #fffde2; outline-offset: 4px; }
+main {
+  width: min(840px, calc(100% - 36px));
+  margin-inline: auto;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 20px 0 56px;
+  gap: clamp(30px, 6vh, 64px);
+}
+h1 {
+  width: min(790px, 100%);
+  margin: 0;
+  color: #f5ffda;
+  font: 800 clamp(64px,14vw,156px)/1 var(--nav);
+  text-align: center;
+}
+.wordmark-ready span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.pixel-wordmark:not([hidden]) { display:block; width:100%; height:auto; image-rendering:pixelated; }
+.launcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: min(532px,100%);
+  padding: 5px;
+  border: 1px solid #839392;
+  border-radius: 9px;
+  background: linear-gradient(180deg,#bdc9c7,#e4e7d9);
+  box-shadow: inset 0 1px 0 #fdfff5, 0 1px 0 #53676d,
+      0 10px 25px #1d4a5e64;
+}
+.launch {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  gap: 11px;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 10px 6px 7px;
+  border: 1px solid #91a49d;
+  border-radius: 4px;
+  color: var(--ink);
+  background: linear-gradient(#f8f9ed 0%, #e3e7df 60%, #d4ded6 100%);
+  box-shadow: inset 0 1px 0 #fffefa, inset 0 -1px 0 #b9c8bd;
+  text-decoration: none;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.launch:hover, .launch:focus-visible {
+  background: linear-gradient(#faffda,#d9eab9);
+  border-color: #728f6d;
+}
+.launch:active { box-shadow: inset 0 2px 2px #71857770; }
+.icon {
+  display: block;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #7e9294;
+  border-radius: 3px;
+  object-fit: cover;
+  background: #73ace5;
+}
+.arcade-icon { object-position: center 54%; }
+.arrow { color:#40656c; font-size:17px; }
+@media (max-width: 580px) {
+  main { padding-bottom:32px; gap: clamp(30px,6vh,48px); }
+  h1 { font-size: clamp(58px,18vw,96px); }
+  .launcher { width:min(345px,100%); grid-template-columns: 1fr; }
+  .launch { min-height: 51px; font-size: 17px; }
+}
+</style>
+<script src="home-motion.js" defer></script>
+<script src="home-wordmark.js" defer></script>
+<script src="assets/interface-audio.js" defer></script>
+<link rel="stylesheet" href="assets/portal-theme.css">
+</head>
+<body data-ui="home">
+<video id="sky" data-src="assets/portal-loop.mp4" poster="assets/portal-poster.webp" preload="none" muted playsinline loop aria-hidden="true"></video>
+<header id="portal-header" aria-label="Site navigation"></header>
+<script src="assets/portal-header.js"></script>
+<main>
+  <h1><span>Nubbies</span><canvas class="pixel-wordmark" aria-hidden="true" hidden></canvas></h1>
+  <nav class="launcher" aria-label="Nubbies launcher">
+    <a class="launch" href="index.html" data-sound-route>
+      <img class="icon" src="assets/home-portrait.webp" alt="">
+      <span>PFP Maker</span><span class="arrow" aria-hidden="true">↗</span>
+    </a>
+    <a class="launch" href="arcade/index.html" data-sound-route>
+      <img class="icon arcade-icon" src="assets/home-arcade.png" alt="">
+      <span>Play Arcade</span><span class="arrow" aria-hidden="true">↗</span>
+    </a>
+  </nav>
+
+</main>
+<footer id="portal-footer" aria-label="Site footer"></footer>
+<script src="assets/portal-footer.js"></script>
+</body>
+</html>

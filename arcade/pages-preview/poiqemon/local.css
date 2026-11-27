@@ -1,0 +1,509 @@
+html {
+  background: #000 url("../assets/skybg.webp") center / cover no-repeat fixed;
+}
+
+body {
+  flex-direction:column;
+  background: transparent;
+  overflow: visible;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding-bottom: 60px;
+}
+
+#save-center, #arcade-about {
+  padding: 0;
+  width: min(480px, calc(100% - 24px));
+}
+
+#save-center::backdrop, #arcade-about::backdrop { background: rgba(0, 0, 0, 0.72); }
+
+#sc-status { min-height: 2.5em; }
+
+.cart { font: inherit; color: inherit; cursor: pointer; }
+
+.device, .arcade-footer {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.lcd { touch-action: manipulation; }
+#lcd-overlay {
+  width: 100%;
+  padding: 0;
+  border: 0;
+}
+#lcd-overlay:not([hidden]):enabled { pointer-events: auto; cursor: pointer; }
+#lcd-overlay[hidden] { visibility: hidden; }
+#lcd-overlay > * { pointer-events: none; }
+#lcd-overlay:focus-visible { outline: 2px solid currentColor; outline-offset: -5px; }
+
+@media (pointer: fine) {
+  .arcade-layout .device :is(.bezel-mark,.brand,.power-led,.touchpad) { display: none; }
+  .panel .volume-dial { display: flex; }
+  .dial-label { text-align: center; }
+  @media (max-width: 760px) {
+    .panel { flex-direction: row; align-items: stretch; gap: 16px; }
+    .panel .legend { display: flex; min-width: 0; }
+    .panel .volume-dial { width: 110px; }
+  }
+  @media (max-width: 500px) {
+    .panel { gap: 8px; }
+    .legend { padding-inline: 8px; }
+    .panel .volume-dial { width: 80px; }
+  }
+}
+
+@media not all and (pointer: fine) {
+  .panel > :is(.legend,.volume-dial) { display: none; }
+
+  .arcade-layout .device {
+    --shell-1: #dfdcd8;
+    --shell-2: #d3cfcb;
+    --shell-3: #c3bfbb;
+    --screen-frame-1: #65636e;
+    --screen-frame-2: #4b4953;
+    --bezel-piping: linear-gradient(#974b70 0 33%, transparent 33% 67%, #656f9b 67%);
+  }
+  .arcade-layout .device::before {
+    background: none;
+    box-shadow: inset 0 8px #ffffff28, inset 0 9px #56515b2e;
+  }
+  .screen-assembly { min-width: 0; }
+  .screen-frame {
+    border-radius: 9px 9px 27px 9px;
+    box-shadow: inset 0 1px #ffffff4f, inset 0 -1px #24222c90, 0 1px 2px #3e394477;
+  }
+  .screen-frame .lcd {
+    border-color: #35353b;
+    border-radius: 3px;
+    box-shadow: 0 1px #d9d7dc52, 0 0 0 1px #302d37bf;
+  }
+  .bezel-mark {
+    position: absolute;
+    inset: 0 11px auto;
+    height: 21px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #ebe8ef;
+    font: 700 8px/1 system-ui,sans-serif;
+    letter-spacing: .08em;
+  }
+  .bezel-mark::before, .bezel-mark::after {
+    content: "";
+    height: 5px;
+    flex: 1;
+    background: var(--bezel-piping);
+  }
+  .screen-frame .power-led {
+    top: 43%;
+    left: 8px;
+    right: auto;
+    width: 5px;
+    height: 5px;
+    box-shadow: 0 0 5px #ff607587, inset 0 0 1px #ffebdc;
+  }
+  .screen-assembly .brand {
+    margin: 9px 0 0;
+    color: #37334c;
+    font: 700 clamp(15px,3vw,22px)/1.1 system-ui,sans-serif;
+    letter-spacing: -.04em;
+    text-align: start;
+  }
+  .brand em { color: #504574; }
+  .touchpad .tp-btn {
+    background: radial-gradient(circle at 38% 22%,#a04067,#87254b 60%,#53132d);
+  }
+  .touchpad .tp-btn span {
+    color: #ffedf1;
+    text-shadow: 0 1px 1px #40162a;
+  }
+  .touchpad .tp-dpad-btn::after {
+    content: "";
+    position: absolute;
+    inset: 33% 26%;
+    background: repeating-linear-gradient(0deg,#101013 0 1px,#68656a 1px 2px,transparent 2px 4px);
+    opacity: .65;
+    pointer-events: none;
+  }
+  .touchpad :is(.tp-left,.tp-right)::after { transform: rotate(90deg); }
+  .touchpad .tp-pill {
+    background: linear-gradient(#74717a,#53515a 55%,#393840);
+  }
+  .touchpad::after {
+    content: "";
+    grid-column: 1 / -1;
+    justify-self: end;
+    width: 48px;
+    height: 23px;
+    margin-inline-end: 4px;
+    border-radius: 4px;
+    background: repeating-linear-gradient(90deg,transparent 0 4px,#57545a 4px 6px,#fff8 6px 7px);
+    transform: skewY(-23deg);
+    pointer-events: none;
+  }
+
+  /* Front-face proportions measured from the original DMG-01. Short landscape
+     windows use the side-by-side layout to keep the LCD and controls visible. */
+  @media (orientation: portrait), (min-height: 551px), (max-width: 539px) {
+    .arcade-layout .page-stack { width: min(400px,100%); }
+    .arcade-layout .device {
+      --dmg-face: url("../assets/dmg-face.webp");
+      container-type: inline-size;
+      aspect-ratio: 90 / 148;
+      padding: 0;
+      border-radius: 4% 4% 17% 3% / 2% 2% 10% 2%;
+      background: #cdc9c7 var(--dmg-face) center / 100% 100% no-repeat;
+      box-shadow: none;
+    }
+    .arcade-layout .device::before,
+    .arcade-layout :is(.brand em,.tp-dpad-center) { display: none; }
+
+    /* Cover the photo's screen pocket and battery legend to make room for a
+       wider LCD. The scan still supplies the shell, wordmark and controls. */
+    .arcade-layout .screen-frame {
+      position: absolute;
+      inset: 8.65% 6.25% auto;
+      height: 39.6%;
+      padding: 0;
+      border-radius: 3cqw 3cqw 12cqw 3cqw;
+      background: linear-gradient(#66606d,#5e5765);
+      box-shadow: inset 0 1px #aaa0ac, inset 0 0 0 1px #47414d, 0 1px 1px #41394140;
+    }
+    .arcade-layout .bezel-mark {
+      height: 7.1%;
+      font-size: clamp(6px,2.05cqw,8px);
+    }
+    .arcade-layout .screen-frame .power-led {
+      top: 36%;
+      left: 5%;
+    }
+    .arcade-layout .screen-frame .lcd {
+      position: absolute;
+      inset: 7.1% 13.2% auto;
+      aspect-ratio: 160 / 144;
+      padding: 0;
+      border: 0;
+      border-radius: 1px;
+      box-shadow: 0 0 0 2px #3b3742, inset 0 1px 3px #39371b8a;
+    }
+    .arcade-layout .lcd :is(canvas,video) { width: 100%; height: 100%; max-height: none; }
+    .arcade-layout #lcd-overlay {
+      color: #303915;
+      background: radial-gradient(ellipse at 60% 55%,#a5a757,#92984b 75%,#818644);
+    }
+    .arcade-layout #lcd-overlay::before { opacity: .22; }
+    .arcade-layout .lcd-logo {
+      width: 24cqw;
+      height: auto;
+      aspect-ratio: 4 / 3;
+      margin-bottom: 2px;
+    }
+    .arcade-layout .lcd-msg-main { font-size: clamp(12px,4.2cqw,17px); letter-spacing: .12em; }
+    .arcade-layout .lcd-msg-sub { font-size: clamp(8px,2.8cqw,11px); letter-spacing: .1em; }
+    .arcade-layout .screen-assembly .brand {
+      position: absolute;
+      inset: 49.35% auto auto 4.7%;
+      width: 24.85%;
+      height: 3.5%;
+      margin: 0;
+      padding-right: .75cqw;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      isolation: isolate;
+      color: #2e2b6e;
+      font: 900 5.4cqw/1 "Arial Rounded MT Bold","Avenir Next",Arial,sans-serif;
+      letter-spacing: -.04em;
+    }
+    .arcade-layout .brand-name {
+      color: inherit;
+      transform: scale(1.11,.87);
+      transform-origin: right center;
+      -webkit-text-stroke: .12cqw currentColor;
+    }
+    /* Sample the blank plastic directly below the original name. */
+    .arcade-layout .brand::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: var(--dmg-face) -4.7cqw -87cqw / 100cqw calc(100cqw * 148 / 90) no-repeat;
+      mask-image: linear-gradient(90deg,transparent,#000 4%,#000 98%,transparent),
+        linear-gradient(transparent,#000 12%,#000 88%,transparent);
+      mask-composite: intersect;
+    }
+    .arcade-layout .device > .upload {
+      position: absolute;
+      z-index: 2;
+      inset: 54.2% 7% auto;
+      height: 5.5%;
+      margin: 0;
+      padding: 3px 5px;
+    }
+    .arcade-layout .device > .upload button {
+      height: 100%;
+      padding: 0 .9cqw !important;
+      font-size: clamp(8px,3.05cqw,12px) !important;
+    }
+    .arcade-layout .upload :is(#open-cart-tray,#open-save-center) { flex: 1; }
+    .arcade-layout :is(.panel,.touchpad) {
+      position: absolute;
+      inset: 0;
+      padding: 0;
+      margin: 0;
+      pointer-events: none;
+    }
+    .arcade-layout .touchpad > * { grid-area: auto; }
+    .arcade-layout .touchpad [data-key] {
+      pointer-events: auto;
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      transform: none;
+      scale: none;
+    }
+    /* The scan supplies the physical caps and their printed legends. Each
+       control retains a separate hit area and pressed state over its cap. */
+    .arcade-layout .touchpad :is(.tp-ab,.tp-startsel)::before,
+    .arcade-layout .touchpad::after,
+    .arcade-layout .touchpad [data-key] span { display: none; }
+    /* Blend a patch of bare plastic over the original D-pad in the scan. */
+    .arcade-layout .touchpad::before {
+      content: "";
+      position: absolute;
+      inset: 59.2% auto auto 4.5%;
+      width: 31%;
+      height: 18.6%;
+      background: var(--dmg-face) -33cqw -98cqw / 100cqw calc(100cqw * 148 / 90) no-repeat;
+      mask-image: linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent),
+        linear-gradient(transparent,#000 10%,#000 90%,transparent);
+      mask-composite: intersect;
+      pointer-events: none;
+    }
+    .arcade-layout body[data-ui="arcade"] .tp-dpad {
+      position: absolute;
+      inset: 63% auto auto 5.9%;
+      width: 28.5%;
+      height: auto;
+      padding: 0;
+      aspect-ratio: 1;
+    }
+    .arcade-layout .touchpad .tp-dpad::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 0;
+      background: var(--dmg-face) no-repeat;
+      background-size: calc(100cqw * 28.5 / 27.3) calc(100cqw * 148 / 90 * 28.5 / 27.3);
+      background-position: calc(-6.5cqw * 28.5 / 27.3) calc(-99cqw * 28.5 / 27.3);
+      clip-path: polygon(31% 0,69% 0,69% 30%,100% 30%,100% 68%,69% 68%,69% 95%,31% 95%,31% 68%,0 68%,0 30%,31% 30%);
+      pointer-events: none;
+    }
+    .arcade-layout .touchpad .tp-dpad-btn::after {
+      inset: 6%;
+      opacity: 0;
+      background: linear-gradient(#3f4563,#171723);
+      border-radius: inherit;
+      box-shadow: inset 0 1px 3px #14141c;
+      transform: none;
+    }
+    .arcade-layout .tp-dpad-btn.pressed::after { opacity: .64; }
+    .arcade-layout .tp-ab, .arcade-layout .tp-startsel {
+      display: contents;
+      transform: none;
+    }
+    .arcade-layout .touchpad :is(.tp-btn,.tp-pill) {
+      position: absolute;
+      translate: -50% -50%;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0;
+    }
+    .arcade-layout .tp-btn { width: 14cqw; height: 14cqw; }
+    .arcade-layout .tp-a { left: 87.4%; top: 65.1%; }
+    .arcade-layout .tp-b { left: 70.7%; top: 69.7%; }
+    .arcade-layout .tp-pill {
+      width: 15cqw;
+      height: 44px;
+      top: 82.56%;
+      rotate: -26deg;
+    }
+    .arcade-layout .tp-pill[data-key="select"] { left: 36.4%; }
+    .arcade-layout .tp-pill[data-key="start"] { left: 53.6%; }
+    .arcade-layout .touchpad :is(.tp-btn,.tp-pill)::before {
+      content: "";
+      position: absolute;
+      inset: 50% auto auto 50%;
+      translate: -50% -50%;
+      width: 12cqw;
+      height: 12cqw;
+      border-radius: 50%;
+      background: #280d19;
+      box-shadow: inset 0 2px 4px #12040d;
+      opacity: 0;
+      transition: opacity 65ms ease-out;
+      pointer-events: none;
+    }
+    .arcade-layout .touchpad .tp-pill::before {
+      width: 13.5cqw;
+      height: 4cqw;
+      border-radius: 99px;
+      background: #33303a;
+    }
+    .arcade-layout .touchpad :is(.tp-btn,.tp-pill).pressed::before { opacity: .48; }
+
+  }
+  @media (max-width: 500px) {
+    .arcade-layout .page-stack { width: min(300px,100%); }
+  }
+}
+
+.touchpad button { padding: 0; border: 0; }
+.touchpad button:focus-visible, .volume-dial:focus-visible {
+  outline: 2px solid #4f5788;
+  outline-offset: 2px;
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height:550px) and (min-width:540px) {
+  .bezel-mark { height: 12px; font-size: 7px; }
+  .bezel-mark::before, .bezel-mark::after { height: 3px; }
+  .screen-frame .power-led { left: 4px; width: 4px; height: 4px; }
+  .touchpad .tp-startsel { transform: none; }
+  .touchpad .tp-pill {
+    position: relative;
+    rotate: -24deg;
+    background: none;
+    box-shadow: none;
+    text-shadow: none;
+  }
+  .touchpad .tp-pill::before {
+    content: "";
+    position: absolute;
+    inset: 16% 12% 47%;
+    border-radius: 99px;
+    background: linear-gradient(#99929c,#746f77);
+    box-shadow: inset 0 1px #c6c2c6,0 2px 2px #403b4399;
+  }
+  .touchpad .tp-pill span {
+    position: absolute;
+    top: 61%;
+    left: 0;
+    right: 0;
+    color: #353162;
+    font: 750 10px/1 system-ui,sans-serif;
+    letter-spacing: .04em;
+  }
+}
+
+.cart-tray-backdrop:not(.show) { pointer-events: none; }
+
+.cart-label {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  background: #d3eee8;
+}
+
+.cart-label img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+
+.arcade-footer {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:10px;
+  margin:14px 0 0;
+  padding-inline:8px;
+}
+.arcade-footer button {
+  padding:6px 10px;
+  border:1px solid #847a66;
+  border-radius:4px;
+  background:#d9d2c4;
+  color:#2b2318;
+  font:700 12px "Courier New",monospace;
+  cursor:pointer;
+}
+@media (pointer: coarse) {
+  .arcade-layout .page-stack { position: relative; }
+  .arcade-layout .page-stack > .arcade-footer {
+    position: absolute;
+    z-index: 3;
+    bottom: 1%;
+    left: 6.7%;
+    width: 56%;
+    margin: 0;
+    padding: 0;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .arcade-layout body[data-ui="arcade"] .page-stack > .arcade-footer button {
+    position: relative;
+    isolation: isolate;
+    flex: 1 0 auto;
+    min-height: 44px;
+    padding: 0 5px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: #363266;
+    font: 800 9px/1.15 system-ui,sans-serif;
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
+  .arcade-layout .arcade-footer button::before {
+    content: "";
+    position: absolute;
+    inset: 9px 0;
+    z-index: -1;
+    background: linear-gradient(#d9d4cf,#c7c1bc 65%,#bdb7b3);
+    border: 1px solid #8c8584;
+    border-radius: 4px;
+    box-shadow: inset 0 1px #eee7dfb0, 0 1px 1px #49404691;
+  }
+  .arcade-layout .arcade-footer button:active::before {
+    translate: 0 1px;
+    box-shadow: inset 0 2px 3px #4740475e;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height:550px) and (min-width:540px) {
+  .arcade-layout .page-stack .device > .upload { justify-self: start; }
+  .arcade-layout .page-stack > .arcade-footer {
+    left: auto;
+    right: 16px;
+    bottom: 9px;
+    width: auto;
+  }
+}
+#arcade-about .modal-body { font-size:13px; line-height:1.55; }
+#arcade-about .modal-body p { margin:0 0 10px; }
+#arcade-about .modal-body p:last-child { margin-bottom:0; }
+#arcade-about .modal-body a { color:#304e39; }
+
+body:not(.holder-view) {
+  align-items:center;
+  padding-block:24px;
+}
+body:not(.holder-view) .page-stack {
+  flex:none;
+  margin-block-start:auto;
+}
+
+.file-cart-label {
+  display:grid;
+  place-items:center;
+  height:100%;
+  padding:4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arcade-layout .touchpad :is(.tp-btn,.tp-pill)::before { transition: none; }
+}

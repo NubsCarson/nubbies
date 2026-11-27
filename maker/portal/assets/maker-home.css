@@ -1,0 +1,28 @@
+#maker { padding-top: clamp(10px, 2.4vh, 22px); }
+#maker .editor { container-type: inline-size; }
+#maker .trait-grid {
+  --trait-grid-columns: 4;
+  /* Keep three rows visible at the current thumbnail size. */
+  max-height: calc(300cqi / var(--trait-grid-columns) + 124px);
+}
+@media (max-width: 520px) {
+  #maker .trait-grid { --trait-grid-columns: 3; }
+}
+.maker-navigation { margin: 0 0 9px; }
+.maker-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 5px 12px;
+  border: 1px solid #9cb18b;
+  border-radius: 4px;
+  background: linear-gradient(#33594b, #203e34);
+  box-shadow: inset 0 1px #ffffff27, 0 2px 0 #162a24;
+  color: #f8ebbb;
+  text-decoration: none;
+  font: 14px/1.3 var(--pixel, "Courier New", monospace);
+}
+.maker-home:hover { color: #fff5d0; background: #456751; }
+.maker-home:focus-visible { outline: 2px solid #f8ebbb; outline-offset: 3px; }
+@media (pointer: coarse) { .maker-home { min-height: 44px; } }

@@ -1,0 +1,14 @@
+#link-dialog, #gateway-settings { padding:0; width:min(460px,calc(100% - 24px)); }
+#link-dialog::backdrop, #gateway-settings::backdrop { background:#171713b0; }
+#link-dialog [hidden] { display:none; }
+#link-dialog p { font-size:.85rem; line-height:1.5; }
+#link-dialog label { display:grid; gap:5px; margin:12px 0 6px; font-size:.8rem; }
+#link-dialog input { min-width:0; width:100%; padding:6px; }
+#link-dialog .chain-btn { min-height:36px; }
+video#lcd { display:block; width:100%; aspect-ratio:160/144; object-fit:contain; image-rendering:pixelated; }
+.upload button[hidden] { display:none; }
+
+
+#gateway-settings label { display:grid; gap:5px; margin:10px 0; font-size:13px; }
+#gateway-settings :is(input,textarea) { width:100%; min-width:0; padding:6px; font:inherit; }
+#gateway-settings p { font-size:12px; line-height:1.45; }

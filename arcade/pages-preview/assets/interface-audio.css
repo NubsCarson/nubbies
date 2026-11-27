@@ -1,0 +1,30 @@
+.interface-sound {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 35px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #89998c;
+  border-radius: 4px;
+  background: linear-gradient(#f8f9e3,#d9e1d4);
+  color: #284653;
+  box-shadow: inset 0 1px #fffdf2,0 2px #465b6570;
+  cursor: pointer;
+}
+.interface-sound:hover { background: #f7ffd7; }
+.interface-sound:focus-visible { outline: 2px solid #f6ffd7; outline-offset: 3px; }
+.interface-sound-icon { position: relative; width: 22px; height: 22px; }
+.interface-sound-icon::before {
+  content: ""; position: absolute; top: 4px; left: 2px; width: 11px; height: 14px;
+  background: currentColor; clip-path: polygon(0 33%,37% 33%,100% 0,100% 100%,37% 67%,0 67%);
+}
+.interface-sound-icon::after {
+  content: ""; position: absolute; top: 5px; left: 11px; width: 8px; height: 12px;
+  border-right: 2px solid currentColor; border-radius: 50%; box-shadow: 3px 0 0 -1px currentColor;
+}
+.interface-sound[aria-pressed="false"] .interface-sound-icon::after {
+  top: 10px; left: 0; width: 23px; height: 2px; border: 0; border-radius: 1px;
+  background: currentColor; box-shadow: 0 -1px #f4f7e8; transform: rotate(-46deg);
+}
+@media (pointer:coarse) { .interface-sound { width:44px; height:44px; } }

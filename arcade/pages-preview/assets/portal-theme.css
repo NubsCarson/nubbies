@@ -1,0 +1,290 @@
+:root {
+  --portal-ink: #26393e;
+  --portal-edge: #758684;
+  --portal-pearl: linear-gradient(180deg,#fcfcf0 0%,#edf0e8 51%,#d6e2df 52%,#c5d1ca 100%);
+  --portal-lcd: linear-gradient(180deg,#f6ffd6 0%,#edf7cd 54%,#d4e5b8 55%,#c8d9ae 100%);
+  --portal-bevel: inset 0 1px #fffdf3,inset 0 -1px #9baea1,0 2px #34495055;
+  --portal-ring: #426c66;
+  --portal-readout: "Courier New", monospace;
+}
+
+/* Within each screen, use the same edge and press response for its native controls. */
+:is(.launcher .launch, .interface-sound,
+    .arcade-footer button, #maker .maker-home, #maker .stepper button,
+    #maker .actions button, #maker .lower button, #maker .category-tabs button,
+    #maker .profile-tabs button, #maker .subgroups button) {
+  transition: background-color 120ms, box-shadow 120ms, border-color 120ms;
+}
+:is(.launcher .launch, .interface-sound,  .arcade-footer button,
+    #maker button, #maker a, #maker input, #maker select):focus-visible {
+  outline: 2px solid var(--portal-ring);
+  outline-offset: 3px;
+}
+
+/* Homepage launcher. */
+body[data-ui="home"] .launcher {
+  gap: 8px;
+  padding: 7px;
+  border-radius: 6px;
+  border-color: #6b8382;
+  background: linear-gradient(#e7eee7,#c0cdc9 47%,#b0c2bc);
+  box-shadow: inset 0 0 0 1px #ecf8f0, 0 4px 0 #24444a85, 0 14px 28px #13264175;
+}
+body[data-ui="home"] .launcher .launch {
+  min-height: 62px;
+  border-color: #778885;
+  border-radius: 3px;
+  background: var(--portal-pearl);
+  color: var(--portal-ink);
+  box-shadow: var(--portal-bevel);
+}
+body[data-ui="home"] .launcher .launch:hover,
+body[data-ui="home"] .launcher .launch:focus-visible {
+  background: var(--portal-lcd);
+  border-color: #66815c;
+}
+body[data-ui="home"] .launcher .launch:active,
+body[data-ui="home"] .interface-sound:active {
+  box-shadow: inset 0 2px 3px #607e74a3;
+}
+body[data-ui="home"] .launcher .icon {
+  outline: 1px solid #e4f1e2;
+  border-color: #4a676c;
+}
+body[data-ui="home"] .launcher .arrow { color: #315a66; }
+body[data-ui="home"] .interface-sound { background: var(--portal-pearl); }
+body[data-ui="home"] .interface-sound:hover { background: var(--portal-lcd); }
+
+/* Maker controls. The artwork canvas and trait grid geometry stay with the renderer. */
+body[data-ui="maker"] #maker .application {
+  border-color: #385151;
+  background: #eef0df;
+  box-shadow: 0 0 0 1px #c3d8c8, 0 3px 0 #263e3d, 0 16px 40px #0e272968;
+}
+body[data-ui="maker"] #maker .titlebar {
+  color: #f6ffda;
+  background: repeating-linear-gradient(0deg, #c6e0d112 0 1px, transparent 1px 4px),
+    linear-gradient(110deg,#234750,#305d58);
+  border-bottom: 3px double #b0c9b7;
+}
+body[data-ui="maker"] #maker .grooves {
+  background: linear-gradient(#b8d4ba 0 1px,transparent 1px 3px,#b8d4ba 3px 4px);
+}
+body[data-ui="maker"] #maker .profile-card {
+  background: linear-gradient(#dce5cc,#bacdb9);
+  border-color: #436458;
+  box-shadow: inset 0 0 0 2px #eff3dc, 0 2px 0 #5f7769;
+}
+body[data-ui="maker"] #maker .card-header,
+body[data-ui="maker"] #maker .card-foot {
+  color: #264740;
+}
+body[data-ui="maker"] #maker .canvas-wrap {
+  background: #2d4944;
+  box-shadow: inset 0 2px 3px #102723;
+}
+body[data-ui="maker"] #maker .editor h2 { color:#214c4a; }
+body[data-ui="maker"] #maker .category-tabs { border-bottom-color: #5e7971; }
+body[data-ui="maker"] #maker :is(.actions button,.stepper button,.lower button,.maker-home,
+  .category-tabs button,.profile-tabs button,.subgroups button,#sound-toggle) {
+  color: var(--portal-ink);
+  background: var(--portal-pearl);
+  border:1px solid #7e9588;
+  box-shadow: var(--portal-bevel);
+  border-radius: 4px;
+}
+body[data-ui="maker"] #maker #sound-toggle[aria-pressed="false"] .speaker-icon::after { box-shadow: 0 -1px #eff5e3; }
+body[data-ui="maker"] #maker :is(.category-tabs button[aria-pressed="true"],
+  .profile-tabs button[aria-selected="true"],.subgroups button[aria-pressed="true"],#save:not(:disabled)) {
+  color:#234038;
+  background: var(--portal-lcd);
+  border-color:#698562;
+  box-shadow: inset 0 1px #faffdc, inset 0 -1px #a2bd8b, 0 2px #536d4785;
+}
+body[data-ui="maker"] #maker :is(.actions button,.stepper button,.lower button,.maker-home,
+  .category-tabs button,.profile-tabs button,.subgroups button,#sound-toggle):not(:disabled):hover {
+  border-color:#54756a;
+  background: var(--portal-lcd);
+}
+body[data-ui="maker"] #maker :is(.actions button,.stepper button,.lower button,.maker-home,
+  .category-tabs button,.profile-tabs button,.subgroups button,#sound-toggle):not(:disabled):active {
+  box-shadow: inset 0 2px 3px #506e5b77;
+}
+body[data-ui="maker"] #maker :is(select, input[type="search"], #edition-number) {
+  color:#263e3a;
+  background-color:#f7f9eb;
+  border-color:#83988a;
+  box-shadow: inset 0 2px 3px #5a786623;
+}
+body[data-ui="maker"] #maker .trait-grid {
+  background: repeating-linear-gradient(0deg,#f6f8e41a 0 1px,transparent 1px 4px),#c9d6c4;
+  border-color:#8ca295;
+}
+body[data-ui="maker"] #maker .trait-option {
+  background:#f6f7e8;
+  border:1px solid #95a89d;
+  border-radius:3px;
+  box-shadow: inset 0 1px #fffdf4,0 1px #536c5a4d;
+}
+body[data-ui="maker"] #maker .trait-option[aria-pressed="true"] {
+  background:#e5efcc;
+  border-color:#6f925c;
+  outline-color:#4d7763;
+}
+body[data-ui="maker"] #maker .trait-option[aria-disabled="true"] {
+  background:#e2dec9;
+  color:#586050;
+}
+body[data-ui="maker"] #maker .lower {
+  background:#d4e0d3;
+  border-top-color:#9ab0a1;
+}
+
+/* The cabinet keeps its existing material and controls. Apply the portal finish to its menus. */
+body[data-ui="arcade"] :is(.arcade-footer) { font-family: var(--portal-readout); }
+body[data-ui="arcade"] :is(.arcade-footer button,.interface-sound,.modal-close,.cart-tray-close,.key-cap) {
+  background: var(--portal-pearl);
+  color: var(--portal-ink);
+  border-color:#758984;
+  box-shadow: var(--portal-bevel);
+}
+body[data-ui="arcade"] :is(.arcade-footer button,.interface-sound,.modal-close,.cart-tray-close):hover {
+  background: var(--portal-lcd);
+}
+body[data-ui="arcade"] .panel [data-key] { touch-action: none; }
+body[data-ui="arcade"] .key-cap { cursor: pointer; }
+body[data-ui="arcade"] .key-cap.pressed {
+  background: var(--portal-lcd);
+  box-shadow: inset 0 2px 3px #617b6d9e;
+}
+body[data-ui="arcade"] :is(.chain-btn,.metal-btn) {
+  color:#203b46;
+  background: var(--portal-pearl);
+  border-color:#718a83;
+  box-shadow: var(--portal-bevel);
+  font-style: normal;
+  text-shadow: 0 1px #ffffff82;
+}
+body[data-ui="arcade"] :is(#sc-save,#sc-load,#create-link,#join-link) {
+  background: var(--portal-lcd);
+  color:#284133;
+}
+body[data-ui="arcade"] :is(.chain-btn,.metal-btn,.arcade-footer button):not(:disabled):active {
+  box-shadow: inset 0 2px 3px #617b6d9e;
+}
+body[data-ui="arcade"] :is(.chain-btn,.metal-btn):disabled { opacity:.55; cursor: default; }
+@media (pointer: fine) {
+  body[data-ui="arcade"] .upload {
+    background: linear-gradient(#b8c2b7,#d9dbcb);
+    border-color:#88998c;
+  }
+  body[data-ui="arcade"] #open-save-center {
+    background: var(--portal-lcd);
+    color:#284133;
+  }
+  body[data-ui="arcade"] :is(#reset,#leave-match) {
+    background: linear-gradient(#fae2d7,#dbb0a4);
+    border-color:#a47b70;
+    color:#56302d;
+  }
+}
+@media not all and (pointer: fine) {
+  body[data-ui="arcade"] .device > .upload {
+    gap: 4px;
+    border-radius: 7px;
+    background: linear-gradient(#aaa4a1,#bdb7b4 64%,#c6c0bc);
+    box-shadow: inset 0 1px 3px #403a3b70, inset 0 -1px #f4ebe284, 0 1px #fff5ec52;
+  }
+  body[data-ui="arcade"] .device > .upload button {
+    color: #363266;
+    background: linear-gradient(#d9d4cf,#c7c1bc 65%,#bdb7b3);
+    border: 1px solid #8c8584;
+    border-radius: 4px;
+    box-shadow: inset 0 1px #eee7dfb0, 0 1px 1px #49404691;
+    font-family: system-ui,sans-serif;
+    font-weight: 800;
+    letter-spacing: .045em;
+    text-shadow: 0 1px #eee5df80;
+  }
+  body[data-ui="arcade"] .upload :is(#reset,#leave-match) { color: #673d49; }
+  body[data-ui="arcade"] .upload button:not(:disabled):active {
+    translate: 0 1px;
+    box-shadow: inset 0 2px 3px #4740475e;
+  }
+  body[data-ui="arcade"] .upload button:focus-visible {
+    outline: 2px solid #363266;
+    outline-offset: 1px;
+  }
+}
+body[data-ui="arcade"] :is(.modal-window,.cart-tray) {
+  color:#28413d;
+  border-color:#789187;
+  background:#edf0df;
+}
+body[data-ui="arcade"] :is(.modal-titlebar,.cart-tray-title) {
+  background: repeating-linear-gradient(0deg,#eff6e712 0 1px,transparent 1px 4px),
+    linear-gradient(#335b66,#234851);
+  color:#eff8d9;
+  border-color:#8faa9c;
+}
+body[data-ui="arcade"] .cart-tray-title { border-radius:3px; padding:8px; }
+body[data-ui="arcade"] :is(.modal-title,.cart-tray-title) { color:#eff8d9; font-family:var(--portal-readout); }
+body[data-ui="arcade"] :is(.modal-body,.modal-k,.modal-v,.modal-log,.modal-section,.cart-tray-subtitle) { color:#28433b; }
+body[data-ui="arcade"] .modal-section { border-color:#a4b9a8; }
+body[data-ui="arcade"] .modal-log {
+  background: #cfdfb7;
+  border:1px solid #8fa682;
+  color:#223c2f;
+  box-shadow: inset 0 1px 3px #607d5942;
+}
+body[data-ui="arcade"] .cart-tray-handle-bar { background:#829b92; }
+
+body[data-ui="arcade"] .modal-body :is(input,textarea) {
+  color:#254238;
+  background-color:#f6f8ea;
+  border-color:#869d8e;
+  box-shadow: inset 0 2px 2px #a0b6a967;
+}
+body[data-ui="arcade"] .lcd-overlay {
+  color:#263a28;
+  background-color:#b1c28d;
+}
+@media (pointer:coarse) {
+  body[data-ui="arcade"] :is(.arcade-footer button,.cart-tray-hint a) {
+    min-height: 44px;
+  }
+  body[data-ui="arcade"] .cart-tray-hint a { display: inline-grid; place-items: center; }
+}
+body[data-ui="arcade"] .touchpad {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  width: 100%;
+  padding-inline: 0;
+}
+body[data-ui="arcade"] .tp-startsel { grid-column: 1 / -1; }
+body[data-ui="arcade"] .tp-dpad { width: 138px; height: 138px; }
+@media (max-width:360px) {
+  body[data-ui="arcade"] .tp-dpad { width: 126px; height: 126px; }
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:550px) and (min-width:540px) {
+  body[data-ui="arcade"] .page-stack { width: min(720px, calc(100vw - 24px)); }
+  body[data-ui="arcade"] .device {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    max-width: none;
+    padding: 16px;
+  }
+  body[data-ui="arcade"] .screen-frame { padding: 12px; }
+  body[data-ui="arcade"] .lcd { max-width: 225px; margin-inline: auto; }
+  body[data-ui="arcade"] .panel { grid-column: 2; grid-row: 1; margin: 0; }
+  body[data-ui="arcade"] .upload { grid-column: 1 / -1; margin: 0; }
+  body[data-ui="arcade"] .volume-dial { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.launcher .launch,.interface-sound,#maker button,.arcade-footer button) { transition:none; }
+}

@@ -1,0 +1,25 @@
+// Code-native geometric frame assets: every painted pixel stays outside the artwork inset.
+import{mkdir,readFile,writeFile}from'node:fs/promises';import{createRequire}from'node:module';
+const sharp=createRequire(import.meta.url)('sharp');
+const root=new URL('../',import.meta.url),folder=new URL('assets/borders-v1/',root);await mkdir(folder);
+const styles=[
+ {id:'iq-terminal',label:'IQ terminal green',fill:'#07150e',ink:'#36ff80',detail:'<path d="M2 28V2h28M370 2h28v26M2 472v26h28M370 498h28v-26" fill="none" stroke="#36ff80" stroke-width="4"/>'},
+ {id:'chrome-y2k',label:'Y2K chrome',fill:'url(#chrome)',ink:'#f5e9ff',detail:'<path d="M2 2L6 15 19 19 6 23 2 36M398 464l-4 13-13 4 13 4 4 13" fill="#fff"/>'},
+ {id:'pixel-game',label:'Pixel game',fill:'#292447',ink:'#96f8f1',detail:'<path d="M0 0h24v4H4v20H0zM400 500h-24v-4h20v-20h4z" fill="#e5a1ff"/><path d="M0 480h4v16h16v4H0zM380 0h20v20h-4V4h-16z" fill="#7bf4cc"/>'},
+ {id:'film-strip',label:'Cream film strip',fill:'#22221f',ink:'#f5eedc',detail:Array.from({length:16},(_,i)=>`<rect x="${6+i*25}" y="2" width="13" height="5" rx="1" fill="#f5eedc"/><rect x="${6+i*25}" y="493" width="13" height="5" rx="1" fill="#f5eedc"/>`).join('')},
+ {id:'mango-sunset',label:'Mango sunset',fill:'url(#sunset)',ink:'#ffeac1',detail:'<path d="M2 2h396v496H2z" fill="none" stroke="#ffeac1" stroke-width="2"/>'},
+ {id:'soft-cloud',label:'Soft blue cloud',fill:'#bee3f6',ink:'#fff9ee',detail:'<g fill="#fff9ee"><circle cx="3" cy="3" r="13"/><circle cx="18" cy="0" r="9"/><circle cx="398" cy="498" r="14"/><circle cx="382" cy="500" r="9"/></g>'}
+];
+for(const s of styles){
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500"><defs><linearGradient id="chrome" x2="1" y2="1"><stop stop-color="#80f4ff"/><stop offset=".3" stop-color="#ece4ff"/><stop offset=".55" stop-color="#a5a8bc"/><stop offset=".75" stop-color="#fbc6ed"/><stop offset="1" stop-color="#a1e7ef"/></linearGradient><linearGradient id="sunset" x2="0" y2="1"><stop stop-color="#33a6bc"/><stop offset=".5" stop-color="#ffb04a"/><stop offset="1" stop-color="#df6177"/></linearGradient><mask id="safe"><rect width="400" height="500" fill="white"/><rect x="8" y="10" width="384" height="480" fill="black"/></mask></defs><g mask="url(#safe)"><rect width="400" height="500" fill="${s.fill}"/><rect x="1" y="1" width="398" height="498" fill="none" stroke="${s.ink}" stroke-width="1"/>${s.detail}</g></svg>`;
+ await writeFile(new URL(s.id+'.svg',folder),svg);const bytes=await sharp(Buffer.from(svg)).png().toBuffer();
+ const {data,info}=await sharp(bytes).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+ for(let y=10;y<490;y++)for(let x=8;x<392;x++)if(data[(y*info.width+x)*4+3]!==0)throw Error('Frame entered protected artwork area.');
+ await writeFile(new URL(s.id+'.png',folder),bytes);
+}
+await sharp({create:{width:400,height:500,channels:3,background:'#eee9df'}}).png().toFile(new URL('paper.png',folder).pathname);
+await writeFile(new URL('CATALOG.json',folder),JSON.stringify({state:'Local geometric border assets',canvas:[400,500],protectedArtInset:{left:8,top:10,width:384,height:480},interiorAlphaZeroVerified:true,styles:styles.map(({id,label})=>({id,label})),source:'Original code-native vector shapes; no model generation or borrowed artwork'},null,2)+'\n');
+const source=JSON.parse(await readFile(new URL('exports/pose-expansion-proof-v1/preview-manifest.json',root))),poseCatalog=JSON.parse(await readFile(new URL('pose-expansion-v1-catalog.json',root)));
+const spec={name:'Nubbies border proof',description:'Original geometric borders rendered outside a protected artwork inset. Original artwork, including hands, is scaled uniformly into the inset. Local preview only.',seed:'borders-v1',count:42,canvas:{width:400,height:500},groups:[{name:'Paper',role:'background',assets:[{id:'border-paper',label:'Cream mat',file:'assets/borders-v1/paper.png',count:42}]},{name:'Pose',role:'character',assets:[]},{name:'Border',role:'overlay',assets:[{id:'no-decorative-border',label:'No decorative border',file:null,count:6},...styles.map(s=>({id:'border-'+s.id,label:s.label,file:'assets/borders-v1/'+s.id+'.png',count:6}))]}]};
+for(const pose of poseCatalog.poses){const item=source.items.find(i=>JSON.stringify(JSON.parse(i.dna))===JSON.stringify([pose.featuredBackground,pose.id]));const base=new URL('exports/pose-expansion-proof-v1/'+item.image,root);const file='assets/borders-v1/art-'+pose.id+'.png';await sharp(await readFile(base)).resize(384,480).ensureAlpha().extend({top:10,bottom:10,left:8,right:8,background:{r:0,g:0,b:0,alpha:0}}).png().toFile(new URL(file,root).pathname);const metadata=JSON.parse(await readFile(new URL('exports/pose-expansion-proof-v1/'+item.metadata,root)));spec.groups[1].assets.push({id:'border-art-'+pose.id,label:pose.name,file,count:7,fixedAttributes:metadata.attributes.filter(a=>a.trait_type!=='Pose')});}
+await writeFile(new URL('collection-border-proof-v1.json',root),JSON.stringify(spec,null,2)+'\n');console.log('6 original border masters and protected-inset proof config saved.');
