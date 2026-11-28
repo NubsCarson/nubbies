@@ -18,7 +18,7 @@
       </div>
       <div class="portal-info-body portal-info-links">
         <a href="https://git.iqlabs.dev/Axo6KLwdT9ecCMMT3DMQTh67xxoiGdpusJwZdVoGJGLW/nubbies-net" target="_blank" rel="noopener noreferrer">On-chain source · IQ Git ↗</a>
-        <a href="https://github.com/NubsCarson/nubbies-source" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a href="https://github.com/NubsCarson/nubbies" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       </div>
     </dialog>
     <dialog class="portal-info" id="portal-info" aria-labelledby="portal-info-title" aria-describedby="portal-info-description">
