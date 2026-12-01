@@ -1,4 +1,4 @@
-import {config,connectPlayer,randomSecret,readCartridge,readSignal,writeSignal,announceAnswer,findAnswer} from "./chain.js";
+import {config,connectPlayer,randomSecret,readCartridge,readSignal,writeSignal,announceAnswer,findAnswer} from "./chain.js?v=holders-1";
 import {openMultiplayerMode} from "./multiplayer-mode.js";
 import {openMatchAudio} from "./match-audio.js";
 import {bindArcadeControls} from "./controls.js";
@@ -6,6 +6,8 @@ import {bindArcadeControls} from "./controls.js";
 window.readArcadeCart=readCartridge;
 const byId=(id)=>document.getElementById(id);
 const dialog=byId("link-dialog");
+const holderAsset=byId("holder-asset");
+holderAsset.parentElement.hidden=config.access!=="holders";
 const output=byId("link-status");
 const hash=new URLSearchParams(location.hash.slice(1));
 const titles={pacman:"Pac-Man",deluxe:"Super Mario Bros. Deluxe"};
@@ -54,7 +56,7 @@ function selectGame(id) {
   opened(titles[id]);
   output.textContent=config.access==="open"
     ?"Connect your wallet to create an invite."
-    :"Both players need a holder pass. Set up a match with your wallet.";
+    :"Both players need a Nubbie. Connect the wallet that owns yours.";
 }
 document.querySelectorAll("[data-link-game]").forEach(link=>link.addEventListener("click",event=>{
   if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
@@ -67,7 +69,7 @@ if(hash.has("offer")){
   opened("Join multiplayer");
   byId("create-link").hidden=true;
   byId("join-link").hidden=false;
-  output.textContent="Connect your wallet to open the invite.";
+  output.textContent=config.access==="holders"?"Join with the wallet that owns your Nubbie.":"Connect your wallet to open the invite.";
 }
 
 function makePeer() {
@@ -232,7 +234,7 @@ action("create-link",async()=>{
   const sessionAudio=await openMatchAudio();
   if(signal.aborted){sessionAudio.close();return;}
   audio=sessionAudio;
-  const signer=await connectPlayer();
+  const signer=await connectPlayer(holderAsset.value.trim());
   if(signal.aborted)return;
   output.textContent="Reading the cartridge inscription…";
   const rom=await (await readCartridge(game)).arrayBuffer();
@@ -269,7 +271,7 @@ action("create-link",async()=>{
 action("join-link",async()=>{
   attempt=new AbortController();
   const {signal}=attempt;
-  const signer=await connectPlayer();
+  const signer=await connectPlayer(holderAsset.value.trim());
   if(signal.aborted)return;
   const inviteSignature=hash.get("offer");
   const secret=hash.get("key")??"";
@@ -310,7 +312,17 @@ action("join-link",async()=>{
       },{once:true,signal});
     });
   };
-  await connection.setRemoteDescription(message.description);
+  // Gather our answer without starting checks against the host while its reply is writing to Solana.
+  const hostCandidates=[];
+  const sdp=message.description.sdp.split(/(?=^m=)/m).map((section,index)=>
+    section.replace(/^a=(candidate:[^\r\n]+|end-of-candidates)(?:\r?\n|$)/gm,(_,attribute)=>{
+      if(index>0&&attribute.startsWith("candidate:")){
+        hostCandidates.push({candidate:attribute,sdpMLineIndex:index-1});
+      }
+      return "";
+    })
+  ).join("");
+  await connection.setRemoteDescription({...message.description,sdp});
   await connection.setLocalDescription(await connection.createAnswer());
   await completeIce(connection,signal);
   if(signal.aborted)return;
@@ -319,6 +331,8 @@ action("join-link",async()=>{
   if(signal.aborted)return;
   await announceAnswer(signer,secret,inviteSignature,signature);
   if(signal.aborted)return;
+  for(const candidate of hostCandidates)await connection.addIceCandidate(candidate);
+  await connection.addIceCandidate(null);
   waiting("You’ve joined. Waiting for the host to connect…");
 });
 action("copy-link",async()=>{

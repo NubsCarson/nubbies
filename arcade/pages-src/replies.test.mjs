@@ -14,7 +14,7 @@ test("finds a reply past unrelated recent rows and skips history older than the 
   const decoded=[];
   const result=await discoverReply({
     room,signal:AbortSignal.timeout(1000),
-    readCached:async()=>[{room:"unrelated",answer}],
+    readCached:async()=>null,
     readOfferSlot:async()=>120,
     async readSignatures({before}){
       pages.push(before);
@@ -55,6 +55,22 @@ test("rechecks a listed transaction whose IQ row was not visible yet",async()=>{
   });
   assert.equal(result,accepted);
   assert.deepEqual(discovered,[undefined,"confirmed"]);
+});
+
+test("gives a healthy gateway another poll before scanning RPC history",async()=>{
+  let gatewayReads=0;
+  let rpcReads=0;
+  const result=await discoverReply({
+    room,signal:AbortSignal.timeout(3100),
+    readCached:async()=>++gatewayReads===1?[]:[{room,answer}],
+    readOfferSlot:async()=>{rpcReads++;return 100;},
+    readSignatures:async()=>[],
+    readRows:async()=>[],
+    validate:async()=>accepted,
+  });
+  assert.equal(result,accepted);
+  assert.equal(gatewayReads,2);
+  assert.equal(rpcReads,0);
 });
 
 test("cancelled validation does not connect a closed room",async()=>{

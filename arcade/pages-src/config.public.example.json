@@ -1,7 +1,9 @@
 {
-  "rpc": "https://api.mainnet-beta.solana.com",
+  "rpc": "https://solana-rpc.publicnode.com/",
   "gateway": "https://gateway.iqlabs.dev",
-  "gatewayFallbacks": ["https://gateway.solanainternet.com"],
+  "gatewayFallbacks": [
+    "https://gateway.solanainternet.com"
+  ],
   "test": false,
   "cartridges": {},
   "iceServers": [
@@ -9,5 +11,6 @@
       "urls": "stun:stun.l.google.com:19302"
     }
   ],
-  "access": "open"
+  "access": "holders",
+  "collection": "4J7m8EPgWuymbJJ6E4FpXS6Yxu55JN2DauivAS7UxFzD"
 }

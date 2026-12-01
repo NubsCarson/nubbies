@@ -3,6 +3,7 @@
   if (!footer) return;
   footer.setAttribute("role", "contentinfo");
   const address = "3S4iLZaixgHMFY7S3jmkG4YQvDupKRzCRiYdicomCRkG";
+  const root = document.body.dataset.ui === "arcade" || /\/arcade\//.test(location.pathname) ? "../" : "./";
 
   footer.innerHTML = `
     <span class="portal-credit">made with love by <a href="https://x.com/nubsvault" target="_blank" rel="noopener noreferrer">nubs</a></span>
@@ -27,15 +28,16 @@
         <form method="dialog"><button type="submit" class="portal-info-close modal-close" aria-label="Close about Nubbies" autofocus>×</button></form>
       </div>
       <div class="portal-info-body">
-        <p id="portal-info-description">I grew up with a hand difference, and that experience inspired Nubbies: 6,900 characters with different hands, different outfits, and a whole lot of hats. Nubbies is for everyone, whether or not you have a limb difference. I hope people with limb differences see a little of themselves in these characters.</p>
+        <p id="portal-info-description">I grew up with a hand difference, so I made Nubbies. There are 6,900 of them with different hands, outfits, and a whole lot of hats. They're for everyone. I hope people with limb differences see a little of themselves in them.</p>
+        <p><a href="${root}maker.html">Make a PFP</a> or <a href="${root}arcade/index.html">play the on-chain arcade</a>. Solo play is open to everyone. Two-player matches require a Nubbie in each wallet.</p>
         <div class="portal-info-links">
           <a href="https://x.com/nubsvault" target="_blank" rel="noopener noreferrer">X <span aria-hidden="true">↗</span></a>
           <a href="https://github.com/NubsCarson" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
           <a class="portal-profile-link" href="https://browser.iqlabs.dev/Axo6KLwdT9ecCMMT3DMQTh67xxoiGdpusJwZdVoGJGLW" target="_blank" rel="noopener noreferrer">IQ Labs profile <span aria-hidden="true">↗</span></a>
         </div>
         <section class="portal-royalties" aria-labelledby="portal-royalties-title">
-          <h3 id="portal-royalties-title">Resale royalties</h3>
-          <p>We plan to donate a portion of the creator royalties we receive from Nubbies resales to organizations that support people with limb differences.</p>
+          <h3 id="portal-royalties-title">Giving back</h3>
+          <p>I plan to give some of my resale royalties to groups that support people with limb differences.</p>
           <details class="portal-royalty-list">
             <summary>Organizations we’re considering</summary>
             <ul>
@@ -44,7 +46,7 @@
               <li><a href="https://www.handstolove.org/" target="_blank" rel="noopener noreferrer">Hands to Love</a></li>
               <li><a href="https://www.helpinghandproject.org/" target="_blank" rel="noopener noreferrer">The Helping Hand Project</a></li>
               <li><a href="https://helpinghandsgroup.org/About-Us" target="_blank" rel="noopener noreferrer">Helping Hands Foundation</a></li>
-              <li><a href="https://www.shrinerschildrens.org/en/news-and-media/news/2023/08/camp-winning-hands" target="_blank" rel="noopener noreferrer">Camp Winning Hands</a></li>
+              <li><a href="https://www.shrinerschildrens.org/en/news-and-media/news/2023/08/camp-winning-hands" target="_blank" rel="noopener noreferrer">Camp Winning Hands</a> at Shriners Children's</li>
             </ul>
           </details>
         </section>

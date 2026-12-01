@@ -2,6 +2,8 @@
 
 Nubbies is a portrait maker and handheld arcade built with IQ Labs on Solana. [Open Nubbies](https://nubbies.sol.site/) or [play the arcade](https://nubbies.sol.site/arcade/index.html).
 
+Mint a numbered Nubbie on [inscribe.codes](https://inscribe.codes/?view=nft&c=nubbies). The Core collection address is `4J7m8EPgWuymbJJ6E4FpXS6Yxu55JN2DauivAS7UxFzD`. The PFP maker and solo arcade are public. Each player in a Game Link match connects a wallet that holds a Nubbie. If wallet indexing is unavailable, enter the NFT asset address shown in your wallet. Both peers check the Core account on Solana when reading each other’s signed connection records.
+
 - `maker/src` contains the browser renderer. The live maker reads its artwork packs from Arweave.
 - `arcade/pages-preview` contains the cabinet UI, controls, and multiplayer client. The live arcade reads cartridges from Solana through the IQ gateway.
 - `collection/pipeline` contains the tools for assembling the 6,900 numbered portraits.
@@ -22,4 +24,4 @@ Build the browser SDK with `npm ci` followed by `npm run build:sdk` in `arcade/p
 
 First-party Nubbies source and artwork retain their existing rights. See the [arcade notices](arcade/pages-preview/THIRD_PARTY_NOTICES.cartouche.txt) for upstream component attributions and licenses. Those upstream notices describe the upstream project's own distributions.
 
-The live cabinet uses a cropped and resized [DMG-01 hardware scan by Chrisweird](https://commons.wikimedia.org/wiki/File:DMG-01.jpg) under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+Zo created the original [PoiQemon arcade](https://browser.iqlabs.dev/4Af6hgPT1TasKGMPXH9mP2dBynYQVwUtFV3e3RGMY9uo/). King Terry inspired holder play. See the [component and artwork credits](arcade/pages-preview/NOTICE.md).

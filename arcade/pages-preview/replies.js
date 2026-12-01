@@ -30,6 +30,7 @@ export async function discoverReply({room,readCached,readOfferSlot,readSignature
   let before;
   let offerSlot;
   let nextCacheRead=0;
+  let nextRpcRead;
 
   function remember(rows){
     for(const row of rows){
@@ -62,9 +63,14 @@ export async function discoverReply({room,readCached,readOfferSlot,readSignature
       if(Date.now()>=nextCacheRead){
         nextCacheRead=Date.now()+pollInterval;
         try{
-          remember(await boundedRead(readCached,signal)??[]);
+          const rows=await boundedRead(readCached,signal);
+          if(rows===null) nextRpcRead=0;
+          else{
+            remember(rows);
+            nextRpcRead??=Date.now()+2*pollInterval;
+          }
         }catch{
-          // The gateway is optional; continue with direct RPC discovery.
+          nextRpcRead=0;
         }
       }
       const cached=await checkCandidates();
@@ -72,7 +78,10 @@ export async function discoverReply({room,readCached,readOfferSlot,readSignature
       if(signal.aborted)return null;
 
       let nextPage=false;
-      try{
+      if(before!==undefined||Date.now()>=(nextRpcRead??0))try{
+        // Give a healthy gateway time to index a new reply. Continue checking
+        // chain history periodically in case a gateway page stays stale.
+        nextRpcRead=Date.now()+3*pollInterval;
         offerSlot??=await boundedRead(readOfferSlot,signal);
         if(offerSlot!==undefined&&!signal.aborted){
           const entries=await boundedRead(()=>readSignatures({limit:pageSize,before,until:lastHead}),signal);

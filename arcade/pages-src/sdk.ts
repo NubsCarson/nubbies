@@ -1,2 +1,21 @@
+import {BorshInstructionCoder} from "@coral-xyz/anchor";
+import iq from "@iqlabs-official/solana-sdk";
+import {Buffer} from "buffer";
+import type {VersionedTransactionResponse} from "@solana/web3.js";
+
 export {Connection,Keypair,PublicKey} from "@solana/web3.js";
-export {default as iq} from "@iqlabs-official/solana-sdk";
+export {iq};
+
+const coder = new BorshInstructionCoder(iq.contract.IQ_IDL);
+
+export function readSignalFilename(transaction: VersionedTransactionResponse): string | undefined {
+  const message = transaction.transaction.message;
+  const keys = message.getAccountKeys();
+  for (const instruction of message.compiledInstructions) {
+    if (!keys.get(instruction.programIdIndex)?.equals(iq.contract.PROGRAM_ID)) continue;
+    const decoded = coder.decode(Buffer.from(instruction.data));
+    if (decoded?.name !== "user_inventory_code_in") continue;
+    const metadata = JSON.parse(decoded.data.metadata);
+    if (typeof metadata.filename === "string") return metadata.filename;
+  }
+}

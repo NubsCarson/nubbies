@@ -21,7 +21,7 @@
 
   const collection = document.createElement("a");
   collection.className = "portal-nav-collection";
-  collection.href = "https://inscribe.codes/?view=nft";
-  collection.textContent = "Explore on inscribe.codes ↗";
+  collection.href = "https://inscribe.codes/?view=nft&c=nubbies";
+  collection.textContent = "Mint on inscribe.codes ↗";
   header.append(homeLink, collection);
 })();

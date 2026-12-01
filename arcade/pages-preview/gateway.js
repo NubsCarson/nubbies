@@ -12,6 +12,18 @@ export function configureGateways(urls){
   endpoints=urls;
 }
 
+export async function notifyTableRow(table,txSignature){
+  await Promise.allSettled(endpoints.map(async endpoint=>{
+    const response=await fetch(`${endpoint}/table/${table}/notify`,{
+      method:"POST",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({txSignature}),
+      signal:AbortSignal.timeout(2500),
+    });
+    await response.body?.cancel();
+  }));
+}
+
 export async function readFromGateway(path,select,signal){
   for(const endpoint of endpoints){
     if(signal?.aborted)return null;

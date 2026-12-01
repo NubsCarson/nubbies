@@ -32,7 +32,7 @@ export function configureNetwork({gateway, gatewayFallbacks = [], rpc}, {applyRp
   const endpoint = document.getElementById("solana-rpc");
   const status = document.getElementById("gateway-status");
   const save = document.getElementById("gateway-save");
-  endpoint.placeholder = new URL(rpc).host;
+  endpoint.placeholder = new URL(rpc).href;
   let attempt = 0;
 
   function showSettings() {
