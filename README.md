@@ -8,6 +8,11 @@ Mint a numbered Nubbie on [inscribe.codes](https://inscribe.codes/?view=nft&c=nu
 - `arcade/pages-preview` contains the cabinet UI, controls, and multiplayer client. The live arcade reads cartridges from Solana through the IQ gateway.
 - `collection/pipeline` contains the tools for assembling the 6,900 numbered portraits.
 
+<p>
+  <img src="docs/previews/maker-standing.png" width="315" alt="Nubbies Maker card with a standing portrait in a navy knit beanie">
+  <img src="docs/previews/maker-wheelchair.png" width="315" alt="The same Nubbies Maker look using a wheelchair">
+</p>
+
 This source snapshot excludes cartridge ROMs, title screens, artwork, cabinet images, compiled runtimes, and production release inputs.
 
 ## Local checks
@@ -15,7 +20,8 @@ This source snapshot excludes cartridge ROMs, title screens, artwork, cabinet im
 Use Node.js 24 or later.
 
 ```sh
-node --test maker/checks/batch-wallet.test.mjs maker/checks/bind-arweave-receipts.test.mjs arcade/pages-src/replies.test.mjs
+node --test maker/checks/headwear-fit.test.mjs maker/checks/batch-wallet.test.mjs maker/checks/bind-arweave-receipts.test.mjs arcade/pages-src/replies.test.mjs
+node arcade/pages-src/stage-public.test.mjs
 ```
 
 Build the browser SDK with `npm ci` followed by `npm run build:sdk` in `arcade/pages-src`. To run the full arcade stager, supply the runtime and interface files listed in [the stager](arcade/pages-src/stage-public.mjs) and your own configuration based on [the example](arcade/pages-src/config.public.example.json). The stager accepts optional title artwork separately. The maker and collection builds require separately supplied art kits.

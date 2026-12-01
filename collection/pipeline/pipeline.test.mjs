@@ -1,11 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
 import {mkdtemp,writeFile,readFile,access,rm,mkdir} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {plan,renderCollection} from './render-collection.mjs';
 const sharp=createRequire(import.meta.url)('sharp');
+const privateCatalog=new URL('../collection-separated-v2.json',import.meta.url);
+const privateManifest=new URL('../exports/separated-proof-v2/preview-manifest.json',import.meta.url);
 function config(){return {name:'Test',description:'Synthetic pipeline fixture',seed:'review-v1',count:2,canvas:{width:4,height:5},groups:[
   {name:'Background',role:'background',assets:[{id:'red',label:'Red',file:'red.png',weight:1},{id:'blue',label:'Blue',file:'blue.png',weight:1}]},
   {name:'Pose bundle',role:'character',assets:[{id:'pose',label:'Fixed coherent hand/prop pose',file:'pose.png',weight:1}]},
@@ -64,8 +67,9 @@ test('registered garment underlays preserve foreground contacts and export compl
   await assert.rejects(access(path.join(dir,'invalid')),/ENOENT/);
 });
 
-test('strap layers cannot silently attach to a newly added mug body', async()=>{
-  const c=JSON.parse(await readFile(new URL('../collection-separated-v2.json',import.meta.url),'utf8'));
+test('strap layers cannot silently attach to a newly added mug body',
+  {skip: !existsSync(privateCatalog) && 'Requires the original collection catalog'}, async()=>{
+  const c=JSON.parse(await readFile(privateCatalog,'utf8'));
   const bodies=c.groups.find(g=>g.name==='Body/pose');
   bodies.assets.push({id:'mug-foreground',label:'Mug pose fixture',file:'not-rendered.png',weight:1});
   for(const recipe of plan(c))assert.equal(recipe.chosen['Body/pose'].id,'founder-strap-foreground');
@@ -118,9 +122,10 @@ test('a 6900-item dry plan preserves exact rare counts without pretending artwor
   assert.deepEqual(rows.map(r=>r.dna),plan(c).map(r=>r.dna));
   for(const group of c.groups)for(const a of group.assets)assert.equal(rows.filter(r=>r.chosen[group.name].id===a.id).length,a.count);
 });
-test('existing weighted catalog recipes remain identical to their saved manifest',async()=>{
-  const c=JSON.parse(await readFile(new URL('../collection-separated-v2.json',import.meta.url),'utf8'));
-  const m=JSON.parse(await readFile(new URL('../exports/separated-proof-v2/preview-manifest.json',import.meta.url),'utf8'));
+test('existing weighted catalog recipes remain identical to their saved manifest',
+  {skip: (!existsSync(privateCatalog)||!existsSync(privateManifest)) && 'Requires the original catalog and saved manifest'}, async()=>{
+  const c=JSON.parse(await readFile(privateCatalog,'utf8'));
+  const m=JSON.parse(await readFile(privateManifest,'utf8'));
   assert.deepEqual(plan(c).map(r=>r.dna),m.items.map(i=>i.dna));
 });
 test('exact-count render reports actual metadata counts and fails before export if required art is missing',async(t)=>{

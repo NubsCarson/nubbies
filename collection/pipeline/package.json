@@ -3,9 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test pipeline.test.mjs assemble-collection.test.mjs clean-alpha.test.mjs occlusion.test.mjs compose-candidate.test.mjs allocation-preflight.test.mjs build-reviewed-edition.test.mjs fit-expansion.test.mjs",
-    "test:current": "node --test pipeline.test.mjs assemble-collection.test.mjs clean-alpha.test.mjs occlusion.test.mjs allocation-preflight.test.mjs build-reviewed-edition.test.mjs fit-expansion.test.mjs && npm run verify:current-art",
-    "verify:current-art": "node ../proposals/source-first-expansion/verify-readiness.mjs"
+    "test": "node --test pipeline.test.mjs assemble-collection.test.mjs clean-alpha.test.mjs occlusion.test.mjs"
   },
   "dependencies": {
     "sharp": "0.35.5"

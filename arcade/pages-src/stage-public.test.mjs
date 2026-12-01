@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from "node:fs/promises";
+import {copyFile,cp,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
-import {fileURLToPath} from "node:url";
+import {dirname,join} from "node:path";
 import {assets} from "./public-config.mjs";
 
-const stage=fileURLToPath(new URL("./stage-public.mjs",import.meta.url));
 const temp=await mkdtemp(join(tmpdir(),"nubbies-stage-"));
+const stage=join(temp,"pages-src","stage-public.mjs");
 const output=join(temp,"out");
 const input=join(temp,"config.json");
 const rpc="https://api.mainnet-beta.solana.com/";
@@ -25,6 +24,20 @@ async function build(config,destination=output,artworkDirectory){
   return execFileSync(process.execPath,[stage,input,destination,...(artworkDirectory?[artworkDirectory]:[])],{stdio:"pipe"});
 }
 try{
+  await mkdir(dirname(stage));
+  await Promise.all([
+    copyFile(new URL("./stage-public.mjs",import.meta.url),stage),
+    copyFile(new URL("./public-config.mjs",import.meta.url),join(dirname(stage),"public-config.mjs")),
+    cp(new URL("../pages-preview/",import.meta.url),join(temp,"pages-preview"),{recursive:true}),
+  ]);
+  // The public checkout omits these runtime files and images. This test
+  // checks packaging and configuration with inert files, without booting ROMs.
+  const fixtureAssets=[
+    "assets/portal-badge.webp","assets/favicon.webp","assets/iq_logo.svg","assets/dmg-face.webp","assets/skybg.webp",
+    "binjgb.js","binjgb.wasm","chain-sdk.js","gb_core-CDWzQp4a.js","gb_core_bg-C_KBr6uC.wasm","link-worker-CsCon2PA.js",
+    "brotli/brotli_wasm.js","brotli/brotli_wasm_bg.wasm",
+  ];
+  for(const name of fixtureAssets)await writeFile(join(temp,"pages-preview",name),"staging fixture");
   await assert.rejects(build({...dummy,test:true}),/Set test to false/);
   for(const url of ["http://127.0.0.1:49553/","https://[::1]/","https://127.0.0.1/","https://arcade.local./"]){
     await assert.rejects(build({...dummy,rpc:url}),/public https/);
@@ -51,7 +64,7 @@ try{
   assert.doesNotMatch(index,/127\.0\.0\.1|local Solana test network|-cart-title\.png|marioland-title\.png/);
   const files=await readdir(output,{recursive:true});
   assert(!files.some(name=>/(?:\.gbc?$|title\.png$|wallet|rehearse|brotli)/i.test(name)));
-  for(const required of ["connection-settings.js","multiplayer-mode.js","cartridge.js","protocol.js","replies.js","iqpages.json"])assert(files.includes(required));
+  for(const required of ["NOTICE.md","connection-settings.js","multiplayer-mode.js","cartridge.js","protocol.js","replies.js","iqpages.json"])assert(files.includes(required));
   const mixed=structuredClone(dummy);
   mixed.cartridges.deluxe.compression="brotli";
   const compressed=join(temp,"compressed");
