@@ -507,3 +507,81 @@ body:not(.holder-view) .page-stack {
 @media (prefers-reduced-motion: reduce) {
   .arcade-layout .touchpad :is(.tp-btn,.tp-pill)::before { transition: none; }
 }
+
+#save-center .save-note, #save-center .sc-browser { font-size: 13px; }
+#save-center .sc-browser { border-top: 1px solid #92a49a; padding-top: 10px; }
+#save-center summary { cursor: pointer; }
+#save-center .sc-browser .modal-actions { margin-top: 8px; }
+#save-center [hidden] { display: none; }
+@media (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (min-height: 551px), (pointer: coarse) and (max-width: 539px) {
+  .arcade-layout .page-stack { position: relative; }
+  .arcade-layout .page-stack > .arcade-footer {
+    position: absolute; z-index: 3; left: 6.7%; bottom: 2.4%; width: 54%;
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 3px;
+    margin: 0; padding: 3px 4px; border-radius: 7px;
+    background: linear-gradient(#aaa4a1,#bdb7b4 64%,#c6c0bc);
+    box-shadow: inset 0 2px 3px #403a3b80, inset 0 -1px #f4ebe284, 0 1px #fff5ec52;
+  }
+  .arcade-layout body[data-ui="arcade"] .page-stack > .arcade-footer button {
+    flex: 1 1 auto; min-height: 24px; padding: 3px; color: #363266;
+    font: 750 clamp(8px,2.3vw,11px)/1.1 system-ui,sans-serif;
+    border: 1px solid #8c8584; border-radius: 4px;
+    background: linear-gradient(#d9d4cf,#c7c1bc 65%,#bdb7b3);
+    box-shadow: inset 0 1px #eee7dfb0, 0 1px 1px #49404691;
+  }
+  .arcade-layout .arcade-footer button::before { display: none; }
+}
+
+/* The translated sheet can still paint its upward shadow from below the viewport. */
+.arcade-layout #cart-tray[hidden] { display: none !important; }
+.arcade-layout #cart-tray:not(.show) { box-shadow: none; }
+.play-with-touch { display: none; }
+@media (pointer: coarse) {
+  .play-with-click { display: none; }
+  .play-with-touch { display: inline; }
+  .arcade-layout .arcade-footer button { position: relative; }
+  .arcade-layout .arcade-footer button::after { content: ""; position: absolute; inset: -9px 0; }
+}
+.arcade-layout .device:has(#lcd-overlay:not([hidden]):not(:disabled)) #open-cart-tray { position: relative; }
+.arcade-layout .device:has(#lcd-overlay:not([hidden]):not(:disabled)) #open-cart-tray::after {
+  content: ""; pointer-events: none; position: absolute; left: 50%; bottom: calc(100% + 3px);
+  width: 18px; height: 16px; margin-left:-9px; background:#263d23;
+  clip-path:polygon(33% 0,67% 0,67% 38%,100% 38%,100% 56%,83% 56%,83% 69%,67% 69%,67% 83%,55% 83%,55% 100%,45% 100%,45% 83%,33% 83%,33% 69%,17% 69%,17% 56%,0 56%,0 38%,33% 38%);
+  animation: cart-nudge 1.35s steps(3,end) 3;
+}
+@keyframes cart-nudge { 50% { transform: translateY(-5px); opacity: .62; } }
+@media (prefers-reduced-motion: reduce) {
+  .arcade-layout .device:has(#lcd-overlay:not([hidden]):not(:disabled)) #open-cart-tray::after { animation: none; }
+}
+.arcade-layout .free-solo::before {
+  content:""; display:inline-block; width:8px; height:10px; margin-right:3px; vertical-align:-1px;
+  background:currentColor; clip-path:polygon(0 0,25% 0,25% 20%,50% 20%,50% 30%,75% 30%,75% 40%,100% 40%,100% 60%,75% 60%,75% 70%,50% 70%,50% 80%,25% 80%,25% 100%,0 100%);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .arcade-layout #cart-tray.show .free-solo::before { animation: solo-pointer 1.35s steps(3,end) 3; }
+  @keyframes solo-pointer { 50% { transform:translateX(-3px); opacity:.62; } }
+}
+.arcade-layout .cart-access-note { margin: 12px auto 0; max-width: 44ch; text-align: center; font: 14px/1.4 system-ui,sans-serif; }
+.arcade-layout .cart-access-note[hidden] { display: none; }
+@media (pointer: coarse) and (orientation: landscape) and (max-height:550px) and (min-width:540px) {
+  .arcade-layout .page-stack > .arcade-footer {
+    padding-inline: 5px; border-radius: 7px; background: linear-gradient(#aaa4a1,#c6c0bc);
+    box-shadow: inset 0 2px 3px #403a3b80, inset 0 -1px #f4ebe284;
+  }
+}
+
+.guest-carts { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:12px; }
+.guest-carts button { min-height:32px; }
+.arcade-layout #cart-tray { max-height:90dvh; overflow-y:auto; overscroll-behavior:contain; }
+
+.arcade-layout #lcd-overlay .lcd-msg-sub:has(.play-with-click) {
+  font: bold clamp(11px,3.8cqw,16px)/1.2 "Courier New",monospace;
+  letter-spacing: .06em; color: #26391a;
+}
+.arcade-layout .cart-access-note { color:#314237; }
+.arcade-layout #cart-tray-backdrop.show { background:rgba(16,29,24,.28); backdrop-filter:blur(1px); }
+
+.arcade-layout .guest-carts .metal-btn { min-height: 40px; padding: 5px 10px; font: 650 12px/1.2 system-ui,sans-serif; letter-spacing: 0; }
+.arcade-layout .cart-id { font: 700 9px/1.1 system-ui,sans-serif; letter-spacing: .02em; color: #f3efe1; }
+.arcade-layout .free-solo { color: #fcf0b0; }
+@media (pointer: coarse) { .arcade-layout .guest-carts .metal-btn { min-height: 44px; } }

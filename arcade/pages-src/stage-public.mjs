@@ -5,7 +5,7 @@ import {assets,publicConfig} from "./public-config.mjs";
 const requiredFiles=[
   "NOTICE.md","LICENSE","LICENSE.cartouche","LICENSE.gbstudio","THIRD_PARTY_NOTICES.cartouche.txt",
   "assets/interface-audio.js","assets/interface-audio.css","assets/portal-theme.css","assets/portal-footer.js","assets/portal-footer.css","assets/portal-header.js","assets/portal-header.css","assets/portal-badge.webp","assets/favicon.webp","assets/iq_logo.svg","assets/dmg-face.webp","assets/skybg.webp","assets/style.css",
-  "binjgb.js","binjgb.wasm","cartridge.js","chain-sdk.js","chain.js","connection-settings.js","controls.js","gateway.js","gb_core-CDWzQp4a.js",
+  "poiqemon/chain-save.js","poiqemon/library.js","binjgb.js","binjgb.wasm","cartridge.js","chain-sdk.js","chain.js","connection-settings.js","controls.js","gateway.js","gb_core-CDWzQp4a.js",
   "gb_core_bg-C_KBr6uC.wasm","iqpages.json","link-worker-CsCon2PA.js","match-audio.js",
   "match.css","match.js","multiplayer-mode.js","protocol.js","replies.js","poiqemon/app.js","poiqemon/cart.js",
   "poiqemon/local.css","poiqemon/player.js",

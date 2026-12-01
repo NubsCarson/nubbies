@@ -28,10 +28,10 @@
       <span class="power-led" aria-hidden="true"></span>
       <div class="lcd">
         <canvas id="lcd" width="160" height="144" aria-label="Game Boy screen"></canvas>
-        <button class="lcd-overlay" id="lcd-overlay" type="button" aria-label="Choose a cartridge" aria-controls="cart-tray">
+        <button class="lcd-overlay" id="lcd-overlay" type="button" aria-label="Play: choose a cartridge" aria-controls="cart-tray">
           <span class="lcd-logo" aria-hidden="true"></span>
           <span class="lcd-msg-main">NO CARTRIDGE</span>
-          <span class="lcd-msg-sub">Choose a cartridge</span>
+          <span class="lcd-msg-sub"><span class="play-with-click">Click to play</span><span class="play-with-touch">Tap to play</span></span>
         </button>
       </div>
     </div>
@@ -108,19 +108,19 @@
 <!-- ============ CARTRIDGE TRAY (slides up from bottom) ============ -->
 <div class="cart-tray-backdrop" id="cart-tray-backdrop" hidden></div>
 <div class="cart-tray" id="cart-tray" hidden inert>
-  <input type="file" id="solo-rom-file" accept=".gb" hidden>
+  <input type="file" id="solo-rom-file" accept=".gb,.gbc" hidden>
   <div class="cart-tray-handle">
     <div class="cart-tray-handle-bar"></div>
     <button class="cart-tray-close" id="cart-tray-close" aria-label="Close">✕</button>
   </div>
   <div class="cart-tray-title">◆ AVAILABLE CARTRIDGES ◆</div>
   <div class="cart-tray-cards">
-    <button class="cart" type="button" data-cart-id="marioland-rev1" aria-label="Insert Super Mario Land Rev 1">
+    <button class="cart" type="button" data-cart-id="marioland-rev1" aria-label="Super Mario Land Rev 1, free solo play">
       <span class="cart-top" aria-hidden="true"></span>
       <span class="cart-label">
         <img src="assets/marioland-title.png" width="160" height="144" alt="">
       </span>
-      <span class="cart-id">SOLO</span>
+      <span class="cart-id free-solo">FREE SOLO</span>
     </button>
     <a class="cart" href="?game=pacman" data-link-game="pacman" aria-label="Pac-Man, two-player Game Link">
       <span class="cart-top" aria-hidden="true"></span>
@@ -133,6 +133,12 @@
       <span class="cart-id">2 PLAYERS</span>
     </a>
   </div>
+  <p class="cart-access-note" hidden>Play Super Mario Land without a wallet. Two-player games need a Nubbie in each wallet.</p>
+  <div class="guest-carts" aria-label="More cartridges">
+    <button type="button" class="metal-btn" data-cart-id="pokemon-red" aria-label="Insert Pokémon Red from Zo’s IQ Pages">Pokémon Red</button>
+    <button type="button" class="metal-btn" data-cart-id="lsdj" aria-label="Insert LSDj from Zo’s IQ Pages">LSDj</button>
+    <button type="button" class="metal-btn" data-cart-id="personal" aria-label="Open a Game Boy file from this device">Open .gb / .gbc file</button>
+  </div>
   <div class="cart-tray-hint">
     <a href="https://browser.iqlabs.dev/4Af6hgPT1TasKGMPXH9mP2dBynYQVwUtFV3e3RGMY9uo/" target="_blank" rel="noopener noreferrer">Play more on Zo’s original PoiQemon ↗</a>
   </div>
@@ -140,25 +146,28 @@
 
 <dialog id="save-center" class="modal-window" aria-labelledby="modal-title">
   <div class="modal-titlebar">
-    <span class="modal-title" id="modal-title">◆ SAVE CENTER</span>
+    <span class="modal-title" id="modal-title">◆ ONCHAIN SAVE CENTER</span>
     <form method="dialog"><button class="modal-close" aria-label="Close">✕</button></form>
   </div>
   <div class="modal-body">
     <div class="modal-section">
-      <div class="modal-row">
-        <span class="modal-k">GAME</span>
-        <span class="modal-v">Super Mario Land · Rev 1</span>
-      </div>
-      <div class="modal-row">
-        <span class="modal-k">STORAGE</span>
-        <span class="modal-v">This browser</span>
-      </div>
+      <div class="modal-row"><span class="modal-k">GAME</span><span class="modal-v" id="sc-game">No cartridge</span></div>
+      <div class="modal-row"><span class="modal-k">WALLET</span><span class="modal-v" id="sc-wallet">Disconnected</span></div>
+      <div class="modal-row"><span class="modal-k">IQ GIT</span><span class="modal-v">nubbies-arcade-saves</span></div>
+      <div class="modal-row"><span class="modal-k">SIGNED THIS ACTION</span><span class="modal-v" id="sc-signatures">0</span></div>
+      <div class="modal-row" id="sc-size-row" hidden><span class="modal-k">PAYLOAD</span><span class="modal-v" id="sc-size"></span></div>
     </div>
-    <div class="modal-section modal-actions">
-      <button class="chain-btn" id="sc-save" type="button">SAVE GAME</button>
-      <button class="chain-btn" id="sc-load" type="button">LOAD GAME</button>
+    <p class="save-note">On-chain checkpoints are public. Saving requires wallet approval and Solana fees.</p>
+    <button type="button" class="chain-btn" id="sc-connect">CONNECT WALLET</button>
+    <div id="sc-chain-actions" class="modal-section modal-actions" hidden>
+      <button class="chain-btn" id="sc-upload" type="button">SAVE TO CHAIN</button>
+      <button class="chain-btn" id="sc-download" type="button">LOAD FROM CHAIN</button>
     </div>
     <div class="modal-log" id="sc-status" role="status"></div>
+    <details class="sc-browser"><summary>This browser</summary><div class="modal-actions">
+      <button class="metal-btn" id="sc-save" type="button">Save locally</button>
+      <button class="metal-btn" id="sc-load" type="button">Load local save</button>
+    </div></details>
   </div>
 </dialog>
 

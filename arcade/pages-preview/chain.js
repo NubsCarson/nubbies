@@ -85,11 +85,18 @@ async function checkAccess(wallet,asset) {
   return owned.pubkey.toBase58();
 }
 
-export async function connectPlayer(asset) {
+export {connection};
+
+export async function connectWallet() {
   const wallet=window.phantom?.solana??window.solflare??window.solana;
   if(!wallet?.connect||!wallet.signTransaction||!wallet.signAllTransactions)throw Error("Open the arcade in a browser with a Solana wallet.");
   const {publicKey}=await wallet.connect();
   const signer={publicKey:new PublicKey(publicKey.toString()),signTransaction:wallet.signTransaction.bind(wallet),signAllTransactions:wallet.signAllTransactions.bind(wallet)};
+  return signer;
+}
+
+export async function connectPlayer(asset) {
+  const signer=await connectWallet();
   signer.nubbie=await checkAccess(signer.publicKey,asset);
   return signer;
 }

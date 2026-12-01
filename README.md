@@ -31,3 +31,10 @@ node arcade/pages-src/verify-public-holder-rpc.cjs arcade/pages-src/config.publi
 First-party Nubbies source and artwork retain their existing rights. See the [arcade notices](arcade/pages-preview/THIRD_PARTY_NOTICES.cartouche.txt) for upstream component attributions and licenses. Those upstream notices describe the upstream project's own distributions.
 
 Zo created the original [PoiQemon arcade](https://browser.iqlabs.dev/4Af6hgPT1TasKGMPXH9mP2dBynYQVwUtFV3e3RGMY9uo/). King Terry inspired holder play. See the [component and artwork credits](arcade/pages-preview/NOTICE.md).
+
+
+## Local arcade changes
+
+The cartridge shelf can reference a standalone IQ inscription or a file in a pinned IQ Pages tree. The PoiQemon entries read Pokémon Red and LSDj from their original tree and verify the decoded cartridge hash. Personal Game Boy files stay on the device. The local PR build does not add ROM files to the source repository.
+
+Save Center keeps browser saves and offers an IQ Git checkpoint for the selected wallet. Pokémon Red and LSDj use cartridge RAM. Super Mario Land Rev 1 uses a compressed emulator checkpoint tied to the ROM and emulator version. Loading also checks Zo’s `gb-saves` battery-save filenames for the two matching games. New writes use the wallet’s `nubbies-arcade-saves` repo. A wallet confirmation can be required for each signed transaction.

@@ -8,6 +8,13 @@ const byId=(id)=>document.getElementById(id);
 const dialog=byId("link-dialog");
 const holderAsset=byId("holder-asset");
 holderAsset.parentElement.hidden=config.access!=="holders";
+if(config.access==="holders"){
+  document.querySelector(".cart-access-note").hidden=false;
+  for(const link of document.querySelectorAll(".cart[data-link-game]")){
+    link.querySelector(".cart-id").textContent="2P · HOLDERS";
+    link.setAttribute("aria-label",link.getAttribute("aria-label")+", Nubbies holders");
+  }
+}
 const output=byId("link-status");
 const hash=new URLSearchParams(location.hash.slice(1));
 const titles={pacman:"Pac-Man",deluxe:"Super Mario Bros. Deluxe"};

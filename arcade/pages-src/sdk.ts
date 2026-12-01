@@ -19,3 +19,4 @@ export function readSignalFilename(transaction: VersionedTransactionResponse): s
     if (typeof metadata.filename === "string") return metadata.filename;
   }
 }
+export { GitClient, readOwnerRepos, readLatestCommit, commitTableRef, loadTree, loadBlob, setGatewayUrls } from "@iqlabs-official/git-sdk/browser";

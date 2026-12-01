@@ -150,8 +150,35 @@ async function startCartridge(romBuffer, extRam) {
   return true;
 }
 
+// A fresh core at a fixed sample rate yields the same ROM-specific reference
+// on each device. Save only the difference from this state, including a hash
+// of the reference so incompatible emulator builds fail before restoration.
+let referenceState;
+async function makeSaveReference() {
+  if (!_romBuffer || _currentCartId !== "marioland-rev1") throw Error("Insert Super Mario Land first.");
+  const rom = new Uint8Array(_romBuffer);
+  const mod = await Binjgb();
+  const ptr = mod._malloc(rom.length);
+  let core = 0, file = 0;
+  try {
+    makeWasmBuffer(mod, ptr, rom.length).set(rom);
+    core = mod._emulator_new_simple(ptr, rom.length, 44100, AUDIO_FRAMES, CGB_COLOR_CURVE);
+    if (!core) throw Error("Could not initialize the save reference.");
+    file = mod._state_file_data_new(core);
+    mod._emulator_write_state(core, file);
+    return new Uint8Array(makeWasmBuffer(mod, mod._get_file_data_ptr(file), mod._get_file_data_size(file)));
+  } finally {
+    if (file) mod._file_data_delete(file);
+    if (core) mod._emulator_delete(core);
+    mod._free(ptr);
+  }
+}
 // Public emulator control surface.
 window.GB = {
+  async saveReference() {
+    try { return await (referenceState ??= makeSaveReference()); }
+    catch (error) { referenceState = null; throw error; }
+  },
   // Emulator module is ready (WASM loaded)?
   ready() { return !!_binjgbModule; },
   // Current cart id, or null if none inserted.
@@ -161,17 +188,31 @@ window.GB = {
   // guarantee a clean slate (binjgb's internal state doesn't fully reset
   // between two Emulator instances in the same module).
   async insertCart(cartId, localFile) {
-    if (cartId !== "marioland-rev1") throw new Error("Unknown cartridge");
+    const {guestCarts} = await import("./library.js");
+    if (cartId !== "marioland-rev1" && !guestCarts[cartId] && cartId !== "personal") throw Error("Unknown cartridge.");
     let romBuffer;
     if(localFile){
-      if(localFile.size!==65536) throw new Error("Choose a Super Mario Land Rev 1 .gb file");
+      if (localFile.size < 32768 || localFile.size > 8 * 1024 * 1024) throw Error("Choose a Game Boy or Game Boy Color file up to 8 MiB.");
       romBuffer=await localFile.arrayBuffer();
       const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",romBuffer));
       const hash=Array.from(digest,byte=>byte.toString(16).padStart(2,"0")).join("");
-      if(hash!=="49fbd2f61f953d5ef28cab73e357e524c3009ad19fcf30f6a9ee0ae273be41dc") {
+      const expected = cartId === "marioland-rev1" ? "49fbd2f61f953d5ef28cab73e357e524c3009ad19fcf30f6a9ee0ae273be41dc" : guestCarts[cartId]?.hash;
+      if(expected && hash !== expected) {
         throw new Error("This file is a different cartridge revision");
       }
+      if (cartId === "personal") {
+        const {config} = await import("../chain.js?v=holders-1");
+        if (["pacman","deluxe"].some(id => config.cartridges?.[id]?.sha256 === hash)) {
+          throw Error("Use this cartridge’s two-player Game Link entry.");
+        }
+        const header = new Uint8Array(romBuffer);
+        let checksum = 0;
+        for (let n = 0x134; n <= 0x14c; n++) checksum = (checksum - header[n] - 1) & 255;
+        if (checksum !== header[0x14d]) throw Error("This is not a valid Game Boy cartridge.");
+        cartId = "personal-" + hash;
+      }
     } else {
+      if (cartId !== "marioland-rev1") throw Error("Cartridge bytes missing.");
       if(document.body.dataset.cartridgeSource==="local-file") throw new Error("Choose a cartridge file");
       const response=await fetch("rev1.gb");
       if(!response.ok) throw new Error("The local cartridge could not be loaded");
@@ -333,14 +374,20 @@ class Emulator {
   }
 
   loadState() {
-    const saved = localStorage.getItem("poiqemon:marioland-rev1:state");
+    const saved = localStorage.getItem("poiqemon:" + _currentCartId + ":state");
     if (!saved) return false;
+    const limit = this.withNewStateFileData((_, buffer) => buffer.length);
+    if (saved.length > limit * 4 + 1) return false;
+    let bytes;
+    try { bytes = JSON.parse(saved); } catch { return false; }
+    if (!Array.isArray(bytes) || bytes.length !== limit ||
+        bytes.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false;
+    return this.restoreState(Uint8Array.from(bytes));
+  }
+
+  restoreState(bytes) {
     const loaded = this.withNewStateFileData((ptr, buffer) => {
-      if (saved.length > buffer.byteLength * 4 + 1) return false;
-      let bytes;
-      try { bytes = JSON.parse(saved); } catch { return false; }
-      if (!Array.isArray(bytes) || bytes.length !== buffer.byteLength ||
-          bytes.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false;
+      if (bytes.length !== buffer.length) return false;
       buffer.set(bytes);
       return this.module._emulator_read_state(this.e, ptr) === RESULT_OK;
     });
@@ -353,12 +400,15 @@ class Emulator {
     return loaded;
   }
 
-  saveState() {
-    const bytes = this.withNewStateFileData((ptr, buffer) => {
+  snapshot() {
+    return this.withNewStateFileData((ptr, buffer) => {
       this.module._emulator_write_state(this.e, ptr);
-      return Array.from(buffer);
+      return new Uint8Array(buffer);
     });
-    localStorage.setItem("poiqemon:marioland-rev1:state", JSON.stringify(bytes));
+  }
+
+  saveState() {
+    localStorage.setItem("poiqemon:" + _currentCartId + ":state", JSON.stringify(Array.from(this.snapshot())));
   }
 
   get isPaused() {
