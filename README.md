@@ -35,6 +35,6 @@ Zo created the original [PoiQemon arcade](https://browser.iqlabs.dev/4Af6hgPT1Ta
 
 ## Local arcade changes
 
-The cartridge shelf can reference a standalone IQ inscription or a file in a pinned IQ Pages tree. The PoiQemon entries read Pokémon Red and LSDj from their original tree and verify the decoded cartridge hash. Personal Game Boy files stay on the device. The local PR build does not add ROM files to the source repository.
+The cartridge shelf can reference a standalone IQ inscription or a file in a pinned IQ Pages tree. The PoiQemon entries read Pokémon Red and LSDj from their original tree and verify the decoded cartridge hash. Personal Game Boy files stay on the device. The source repository contains the loader and cartridge references.
 
 Save Center keeps browser saves and offers an IQ Git checkpoint for the selected wallet. Pokémon Red and LSDj use cartridge RAM. Super Mario Land Rev 1 uses a compressed emulator checkpoint tied to the ROM and emulator version. Loading also checks Zo’s `gb-saves` battery-save filenames for the two matching games. New writes use the wallet’s `nubbies-arcade-saves` repo. A wallet confirmation can be required for each signed transaction.
