@@ -22,7 +22,7 @@ function replaceOnce(source,fragment,value){
   return source.replace(fragment,value);
 }
 const markup=index=>mounts[index][0]+'<script src="'+mounts[index][1]+'"></script>';
-function makerBundle(input,headwearFit,bootstrapSource){
+function makerBundle(input,fitModules,bootstrapSource,makerSource){
   const raw=gunzipSync(input);
   const payloadStart=4+raw.readUInt32BE(0);
   const manifest=JSON.parse(raw.subarray(4,payloadStart));
@@ -34,20 +34,31 @@ function makerBundle(input,headwearFit,bootstrapSource){
       const code=bytes.toString("utf8");
       const legacy=code.indexOf("\nlet donationFeedbackTimer;");
       assert(legacy!==-1&&code.slice(legacy).includes("document.getElementById('donation-address')"));
-      bytes=Buffer.from(code.slice(0,legacy)+"\n");
+      const start="shuffle.onclick";
+      const end="let keepAddress";
+      const policy="const handDevices";
+      const next=makerSource.slice(makerSource.indexOf(policy),makerSource.indexOf(end));
+      assert(code.includes(start)&&code.includes(end)&&next.startsWith(policy));
+      bytes=Buffer.from(code.slice(0,code.indexOf(start))+next+code.slice(code.indexOf(end),legacy)+"\n");
       removed++;
     }
     if(file==="bootstrap.js"){
       const code=replaceOnce(bytes.toString("utf8"),
         " const geometry=await import(assetURL('waist-geometry.js'));",
-        " const geometry=await import(assetURL('waist-geometry.js'));\n const {fitHeadwearLayers}=await import(assetURL('headwear-fit.js'));");
+        " const geometry=await import(assetURL('waist-geometry.js'));\n const {crewCap,fitHeadwearLayers}=await import(assetURL('headwear-fit.js'));\n const {sleeveProfile,fitClothingLayers,cleanTemplateEdge}=await import(assetURL('clothing-fit.js'));\n const {fitProstheticLayer,maskSocketOverlap}=await import(assetURL('prosthetic-fit.js'));");
       const maskLine="  masks.forEach((l,index)=>cut(selected.get(l.asset.occlusion.targetGroup),parts[index],'destination-in'));";
-      const fitted=replaceOnce(code,maskLine,maskLine+"\n  fitHeadwearLayers(selected,choices);");
+      const fitStart="  const sleeve=sleeveProfile(model,choices,rows);";
+      const fitEnd=maskLine;
+      const sourceFit=bootstrapSource.slice(bootstrapSource.indexOf(fitStart),bootstrapSource.indexOf(fitEnd));
+      assert(sourceFit.startsWith(fitStart)&&sourceFit.includes("fitClothingLayers(selected,"));
+      const fitBody=code.slice(0,code.indexOf("  const relevant=rows.filter"))+sourceFit+code.slice(code.indexOf(fitEnd));
+      const fitted=replaceOnce(fitBody,maskLine,maskLine+"\n  fitHeadwearLayers(selected,choices);");
       const start=" window.readLocalEdition=async number=>{";
-      const end="  const settings=await config;";
-      assert(fitted.includes(start)&&fitted.includes(end)&&bootstrapSource.includes(start)&&bootstrapSource.includes(end));
+      const sourceStart=" function fittedEyeLayer(";
+      const end="  if(eye){";
+      assert(fitted.includes(start)&&fitted.includes(end)&&bootstrapSource.includes(sourceStart)&&bootstrapSource.includes(end));
       bytes=Buffer.from(fitted.slice(0,fitted.indexOf(start))+
-        bootstrapSource.slice(bootstrapSource.indexOf(start),bootstrapSource.indexOf(end))+
+        bootstrapSource.slice(bootstrapSource.indexOf(sourceStart),bootstrapSource.indexOf(end))+
         fitted.slice(fitted.indexOf(end)));
     }
     pieces.push(bytes);
@@ -56,8 +67,11 @@ function makerBundle(input,headwearFit,bootstrapSource){
     return row;
   });
   assert.equal(removed,1);
-  updated.push(["headwear-fit.js",next,headwearFit.length]);
-  pieces.push(headwearFit);
+  for(const [file,bytes] of fitModules){
+    updated.push([file,next,bytes.length]);
+    pieces.push(bytes);
+    next+=bytes.length;
+  }
   const header=Buffer.alloc(4),encoded=Buffer.from(JSON.stringify(updated));
   header.writeUInt32BE(encoded.length);
   return gzipSync(Buffer.concat([header,encoded,...pieces]),{level:9});
@@ -83,15 +97,19 @@ assert(!home.includes("arcade/index.html"));
 const maker=replaceOnce(inputs.get("index.html").toString("utf8"),"<body>",'<body data-ui="maker">'+markup(0))
  .replace('</head>', '<link rel="stylesheet" href="assets/maker-home.css"><link rel="stylesheet" href="assets/portal-theme.css"><link rel="stylesheet" href="assets/interface-audio.css"><link rel="stylesheet" href="assets/portal-footer.css"><link rel="stylesheet" href="assets/portal-header.css"><script src="assets/interface-audio.js" defer></script></head>')
  .replace(/<button[^>]+id="sound-toggle"[^>]*>[\s\S]*?<\/button>/,'')
+ .replace('id="lock-limbs" checked', 'id="lock-limbs"')
  .replace(/<footer class="donation-footer">[\s\S]*?<\/footer>/,markup(1))
  .replace(/<nav class="collection-links"[^>]*>[\s\S]*?<\/nav>/,'');
 assert(maker.includes(headerScript)&&maker.includes(footerScript)&&!maker.includes("donation-footer"));
 inputs.set("index.html",Buffer.from(home));
 inputs.set("maker.html",Buffer.from(replaceOnce(maker,"for(const file of ['sounds.js','bootstrap.js'])","for(const file of ['bootstrap.js'])")));
-const headwearFit=await readFile(new URL("../src/headwear-fit.js",import.meta.url));
+const fitModules=await Promise.all(["headwear-fit.js","clothing-fit.js","prosthetic-fit.js","blue-cable-room-clean.webp","crew-cap-registered.webp","hood-hem.webp"].map(async file=>[
+  file,await readFile(new URL("../src/"+file,import.meta.url)),
+]));
 const bootstrapSource=await readFile(new URL("../src/bootstrap.js",import.meta.url),"utf8");
-inputs.set("maker.bundle.gz",makerBundle(inputs.get("maker.bundle.gz"),headwearFit,bootstrapSource));
-for(const file of ["home-motion.js","home-wordmark.js","assets/home-portrait.webp",
+const makerSource=await readFile(new URL("../src/maker.js",import.meta.url),"utf8");
+inputs.set("maker.bundle.gz",makerBundle(inputs.get("maker.bundle.gz"),fitModules,bootstrapSource,makerSource));
+for(const file of ["home-motion.js","home-wordmark.js","assets/home-portrait.webp","assets/home-terminal.ttf",
   "assets/portal-loop.mp4","assets/portal-poster.webp","assets/maker-home.css"]){
   inputs.set(file,await readFile(join(source,file)));
 }

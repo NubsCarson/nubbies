@@ -29,7 +29,7 @@ async function readReviewedPages(pages,pinsFile){
   return checked;
 }
 
-export async function stageBoundPages(receipts,output,reviewedRoot){
+export async function readReviewedMakerStage(reviewedRoot){
   const staging=JSON.parse(await readFile(join(reviewedRoot,'STAGING.json'),'utf8'));
   if(staging.mode!=='maker-only'||staging.scope!=='maker'||!Number.isSafeInteger(staging.files))
     throw Error('Pass a reviewed maker-only stage.');
@@ -38,6 +38,11 @@ export async function stageBoundPages(receipts,output,reviewedRoot){
   const reviewed=await readReviewedPages(pages,pinsFile);
   if(reviewed.size!==staging.files+1||[...reviewed.keys()].some(file=>file.startsWith('arcade/')))
     throw Error('The maker-only stage contains unexpected files.');
+  return {reviewed,pages,pinsFile,staging};
+}
+
+export async function stageBoundPages(receipts,output,reviewedRoot){
+  const {reviewed,pages,pinsFile}=await readReviewedMakerStage(reviewedRoot);
   const manifest=JSON.parse(reviewed.get(manifestName));
   const names=Object.keys(manifest.art);
   if(!receipts||Object.keys(receipts).length!==names.length)throw Error('Pass one upload receipt per art file.');

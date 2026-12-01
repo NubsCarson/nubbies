@@ -24,7 +24,9 @@
  const config=(await gunzip('art-settings.json.gz')).json();
  const editions=(await gunzip('editions.json.gz')).json();
  const geometry=await import(assetURL('waist-geometry.js'));
- const {fitHeadwearLayers}=await import(assetURL('headwear-fit.js'));
+ const {crewCap,fitHeadwearLayers}=await import(assetURL('headwear-fit.js'));
+ const {sleeveProfile,fitClothingLayers,cleanTemplateEdge}=await import(assetURL('clothing-fit.js'));
+ const {fitProstheticLayer,maskSocketOverlap}=await import(assetURL('prosthetic-fit.js'));
  const storage=await import(assetURL('art-storage.js'));
  const readSpec=checked('art-source.json').then(response=>response.json());
  async function packed(prefix,id,signal){
@@ -133,6 +135,14 @@
   }
   const resized=surface(dw,dh);ctx(resized).putImageData(image,0,0);return resized;
  }
+ function fittedEyeLayer(settings,recipe){
+  const base=recipe.layers.find(layer=>layer.name==='Base').asset.file;
+  const {EyeColor,Expression}=recipe.choices;
+  return settings.eyes.find(color=>color.id===EyeColor)?.files?.[base+'|'+Expression];
+ }
+ window.hasFittedEyeColor=async recipe=>recipe.choices.EyeColor==='green'||Boolean(fittedEyeLayer(await config,recipe));
+ window.editionRecipes=editions;
+ let numberedPortraits;
  window.readLocalEdition=async number=>{
   const row=(await editions)[number-1];
   if(!row)throw Error('Edition not found.');
@@ -142,6 +152,22 @@
   if(exact&&edition){
    const spec=await readSpec;
    const name=edition.number+'.webp';
+   const portraitIndex='catalog/numbered-portraits.json.gz';
+   if(spec.art[portraitIndex]){
+    const archive=spec.numberedGateways?{...spec,gateways:spec.numberedGateways}:spec;
+    numberedPortraits??=storage.readArweave(archive,portraitIndex,null).then(bytes=>
+     new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+    ).catch(error=>{numberedPortraits=undefined;throw error;});
+    const entry=(await numberedPortraits)[edition.number-1];
+    let bytes;
+    if(Array.isArray(entry)){
+     const [pack,start,length,sha256]=entry;
+     bytes=await storage.readArweave(archive,pack,{start,length,sha256},signal);
+    }else{
+     bytes=await storage.readArweave({...archive,art:{[name]:entry}},name,null,signal);
+    }
+    return createImageBitmap(new Blob([bytes],{type:'image/webp'}));
+   }
    if(spec.localEditionArchive&&edition.image){
     const bytes=await storage.readArweave({...spec,art:{[name]:edition.image}},name,null,signal);
     return createImageBitmap(new Blob([bytes],{type:'image/webp'}));
@@ -156,10 +182,8 @@
   const rows=recipe.layers.map(l=>({...l,asset:{...l.asset}}));
   const bag=model.library.groups.Bag.find(a=>a.id===choices.Bag);
   if(bag?.pocketFile===null){const pocket=rows.find(l=>l.name==='Pocket foreground');if(pocket)pocket.asset.file=null;}
-  const baseFile=rows.find(l=>l.name==='Base').asset.file;
   const expression=model.library.groups.Expression.find(a=>a.id===choices.Expression);
-  const color=settings.eyes.find(a=>a.id===choices.EyeColor);
-  const eye=color?.files?.[baseFile+'|'+expression.id];
+  const eye=fittedEyeLayer(settings,recipe);
   if(!eye&&choices.EyeColor!=='green')throw Error('Eye color has no fitted layer for this face.');
   if(eye){
    const at=expression.beforeHair?rows.findIndex(l=>l.name==='Expression')+1:rows.findIndex(l=>l.name==='Hair');
@@ -168,10 +192,77 @@
   const bottom=model.library.groups.Bottoms.find(a=>a.id===choices.Bottoms);
   const hemName=bottom?.sourceTemplateId??choices.Bottoms;
   const seated=pose==='chair';
+  const sleeve=sleeveProfile(model,choices,rows);
   const relevant=rows.filter(l=>l.asset.file&&l.name!=='Text overlay');
   const captions=settings.captions[choices.TextOverlay]??[];
-  const selected=new Map(await Promise.all(relevant.map(async l=>[l.name,await piece(l.asset.file,signal)])));
-  const masks=rows.filter(l=>l.asset.occlusion&&selected.has(l.asset.occlusion.targetGroup));
+  const customCableRoom=!edition&&choices.Background==='q-blue-cables-posted';
+  const selected=new Map(await Promise.all(relevant.map(async l=>{
+   const crew=choices.Headwear===crewCap;
+   if(crew&&l.name==='Base'){
+    const [body,fullHead]=await Promise.all([piece(l.asset.file,signal),piece('base/base.png',signal)]);
+    // The old cap's base has a scalp cutout. Restore the original upper head
+    // for the shallow brim, retaining the registered body and expression.
+    const g=ctx(body);g.clearRect(0,0,size,358);g.drawImage(fullHead,0,0,size,358,0,0,size,358);
+    return [l.name,body];
+   }
+   const hoodHem=l.name==='Headwear'&&choices.Headwear==='scream-ghostface-mask';
+   const replacement=hoodHem?'hood-hem.webp':crew&&l.name==='Headwear'?'crew-cap-registered.webp':
+    customCableRoom&&l.name==='Background'?'blue-cable-room-clean.webp':null;
+   if(!replacement)return [l.name,await piece(l.asset.file,signal)];
+   const response=await fetch(window.nubbiesAssetURL(replacement),{signal});
+   if(!response.ok)throw Error('Art unavailable: '+replacement);
+   const image=await createImageBitmap(await response.blob());
+   const scene=hoodHem?await piece(l.asset.file,signal):surface();
+   if(hoodHem)ctx(scene).clearRect(0,508,size,image.height);
+   put(scene,image,0,hoodHem?508:0);
+   image.close();
+   return [l.name,scene];
+  })));
+  const blank=sleeve ? (relevant.find(l=>l.name==='Clothing')?.asset.file===sleeve.blank ? selected.get('Clothing') : await piece(sleeve.blank,signal)) : null;
+  fitClothingLayers(selected,choices.Clothing,sleeve,blank);
+  if(!edition)cleanTemplateEdge(selected,choices.Clothing);
+  const socket=model.prosthetics.find(device=>device.id===choices.Prosthetic)?.fitByCharacter?.[choices.Character];
+  fitProstheticLayer(selected.get('Prosthetic study'),socket);
+  if(selected.has('Prosthetic study'))maskSocketOverlap(selected,socket);
+  if(socket?.anchor.y===762 && choices.Character==='right-full-left-short' &&
+    relevant.some(row=>row.name==='Hand foreground' &&
+      row.asset.file===model.rig.jacketForeground[choices.Character])){
+   // The shared jacket cuff leaves a narrow cut at the left socket when
+   // the other arm is full length. Back it with the rig's sleeveless arm.
+   const file=model.rig.clothingArmFits[choices.Character].plain.foreground;
+   const donor=await piece(file,signal);
+   const arm=ctx(selected.get('Hand / limb'));
+   const contact=[810,750,40,32];
+   arm.save();
+   arm.globalCompositeOperation='destination-over';
+   arm.drawImage(donor,...contact,...contact);
+   arm.restore();
+  }
+  if(socket && socket.anchor.y>=900 && choices.Clothing==='tailored-track-jacket'){
+   const torso=model.rig.clothingArmFits?.['short-upper-arms']?.[choices.Clothing]?.file;
+   const jacket=selected.get('Clothing');
+   if(torso && torso!==relevant.find(layer=>layer.name==='Clothing')?.asset.file){
+    const donor=await piece(torso,signal);
+    const g=ctx(jacket);
+    g.save();
+    g.globalCompositeOperation='destination-over';
+    // The short-sleeve variant has the continuous side seams and ribbed hem.
+    // Copy its torso below both cuffs, retaining the selected sleeve above.
+    const sideX=socket.anchor.x<size/2 ? 400 : 700;
+    const sideWidth=socket.anchor.x<size/2 ? 215 : 180;
+    g.drawImage(donor,sideX,832,sideWidth,225,sideX,832,sideWidth,225);
+    // Replace the cut variant's stepped waistband edge with the donor's
+    // uninterrupted ribbing on the receiving side, below the sleeve.
+    g.globalCompositeOperation='source-over';
+    g.drawImage(donor,sideX,959,sideWidth,98,sideX,959,sideWidth,98);
+    g.restore();
+   }
+  }
+  // Registered sockets already sit over a rounded partial arm. Use the
+  // painted socket's own silhouette where it covers skin or clothing.
+  const masks=rows.filter(l=>l.asset.occlusion&&l.asset.occlusion.maskFile!==socket?.maskFile&&
+   !(choices.Headwear===crewCap&&l.name==='Headwear'&&l.asset.occlusion.targetGroup==='Hair')&&
+   selected.has(l.asset.occlusion.targetGroup));
   const parts=await Promise.all(masks.map(async l=>piece(l.asset.occlusion.maskFile,signal)));
   masks.forEach((l,index)=>cut(selected.get(l.asset.occlusion.targetGroup),parts[index],'destination-in'));
   fitHeadwearLayers(selected,choices);

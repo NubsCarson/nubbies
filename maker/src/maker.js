@@ -106,16 +106,109 @@ search.oninput=renderTraits;
 function cycleTrait(delta){const select=selects[currentGroup],opts=[...select.options];let next=select.selectedIndex;for(let n=0;n<opts.length;n++){next=(next+delta+opts.length)%opts.length;if(!opts[next].disabled){select.value=opts[next].value;select.onchange();renderTraits();break}}}
 document.getElementById('trait-prev').onclick=()=>cycleTrait(-1);document.getElementById('trait-next').onclick=()=>cycleTrait(1);
 function syncSelects(){for(const[g,s]of Object.entries(selects))s.value=choices[g];updateOptions();updateViewOptions();renderTraits()}
-shuffle.onclick=async()=>{
- const prior={...choices},next={...choices},locked=keepLimbs.checked;shuffle.disabled=true;
- try{
-  const order=['Character','Clothing','Bottoms','Prosthetic','Hair','Headwear','Accessory','Bag','BackEquipment','Drink','HairClip','Expression','EyeColor','Background','Border','TextOverlay'];
-  for(const group of order){if(locked&&(group==='Character'||group==='Prosthetic'))continue;const assets=group==='Prosthetic'?model.prosthetics:model.library.groups[group];const candidates=assets.filter(a=>a.enabled!==false&&a.id!=='teal-track-jacket');let pool=candidates;
-   if(['Accessory','Bag','BackEquipment','Drink','HairClip','TextOverlay','Border'].includes(group)&&Math.random()<.62)pool=candidates.filter(a=>!a.file);if(!pool.length)pool=candidates;
-   for(let attempt=0;attempt<12;attempt++){const asset=pool[Math.floor(Math.random()*pool.length)];try{const r=selectRecipe(model,next,group,asset.id);if(locked&&(r.choices.Character!==prior.Character||r.choices.Prosthetic!==prior.Prosthetic))continue;if(mobilityView.value!=='standing'&&!supportedMobilityBottoms.has(r.choices.Bottoms))continue;Object.assign(next,r.choices);break}catch{}}
+const handDevices = new Set(['myoelectric', 'hand-right-plain', 'hand-right-color', 'hand-left-plain', 'hand-left-color']);
+function isRetiredHand(recipe) {
+ if (!handDevices.has(recipe.Prosthetic)) return false;
+ const device = model.prosthetics.find(item => item.id === recipe.Prosthetic);
+ return (device?.fitByCharacter?.[recipe.Character]?.anchor.y ?? 0) >= 900;
+}
+const retiredHandNote = 'This short forearm no longer uses the small hand socket. Choose a short upper-arm style for the full-length hand.';
+const updateCompatibility = updateOptions;
+updateOptions = () => {
+ updateCompatibility();
+ for (const option of selects.Prosthetic.options) {
+  if (!isRetiredHand({...choices, Prosthetic: option.value})) continue;
+  option.disabled = true;
+  option.title = retiredHandNote;
+ }
+};
+const renderPortrait = draw;
+draw = (prior) => {
+ if (isRetiredHand(choices) && !matchingEdition(choices, mobilityView.value)) {
+  choices.Prosthetic = 'none';
+  selects.Prosthetic.value = 'none';
+  selectionNote = retiredHandNote;
+ }
+ return renderPortrait(prior);
+};
+
+let customShuffleCatalog;
+shuffle.onclick = async () => {
+ const prior = {...choices};
+ const locked = keepLimbs.checked;
+ const priorPose = mobilityView.value;
+ const priorEdition = selectedEdition;
+ const sourceSequence = sequence;
+ const version = ++lookupVersion;
+ const keptProsthetic = isRetiredHand(prior) ? 'none' : prior.Prosthetic;
+ const groups = Object.keys(prior);
+ const sameLook = (recipe, pose) => pose === priorPose && groups.every(group => prior[group] === recipe[group]);
+
+ shuffle.disabled = true;
+ try {
+  // Retired sockets have no bearing on the sampled outfit or pose.
+  const catalog = customShuffleCatalog ??= (await editionRecipes).map(([look, pose]) =>
+   [isRetiredHand(look) ? {...look, Prosthetic: 'none'} : look, pose]);
+  if (version !== lookupVersion || sourceSequence !== sequence) return;
+
+  // Every numbered look gets one entry, so rare traits keep their approved
+  // frequency and the correlations between traits are preserved.
+  let pool = locked ? catalog.filter(([recipe, pose]) =>
+   pose === priorPose && recipe.Character === prior.Character &&
+   recipe.Prosthetic === keptProsthetic && !sameLook(recipe, pose)) : catalog;
+  let recipe, pose;
+  if (!locked && pool.length) {
+   const candidate = pool[Math.floor(Math.random() * pool.length)];
+   if (sameLook(...candidate)) pool = catalog.filter(([recipe, pose]) => !sameLook(recipe, pose));
+   else [recipe, pose] = candidate;
   }
-  Object.assign(choices,resolveRecipe(model,next).choices);selectionNote='';syncSelects();await draw(prior);
- }catch(e){status.textContent='Could not mix this look. Try another starting look. '+e.message}finally{shuffle.disabled=false}
+  if (!recipe && pool.length) {
+   [recipe, pose] = pool[Math.floor(Math.random() * pool.length)];
+  } else if (locked) {
+   // Custom limbs may have no numbered match. Reuse complete outfits from the
+   // catalog and accept only outfits that resolve with the locked limbs.
+   pool = [...catalog];
+   while (pool.length) {
+    const index = Math.floor(Math.random() * pool.length);
+    const [outfit] = pool[index];
+    pool[index] = pool.at(-1);
+    pool.pop();
+    if (priorPose !== 'standing' && !supportedMobilityBottoms.has(outfit.Bottoms)) continue;
+    const look = {...outfit, Character: prior.Character, Prosthetic: keptProsthetic};
+    if (sameLook(look, priorPose)) continue;
+    try {
+     const fitted = resolveRecipe(model, look);
+     if (!await hasFittedEyeColor(fitted)) continue;
+     recipe = fitted.choices;
+     pose = priorPose;
+     break;
+    } catch {
+     // This outfit is incompatible with the locked arms or device.
+    }
+   }
+  }
+  if (version !== lookupVersion || sourceSequence !== sequence) return;
+  if (!recipe) {
+   status.textContent = 'Switch a locked trait to get a different look.';
+   return;
+  }
+
+  const renderSequence = sequence + 1;
+  leaveProposal();
+  selectedEdition = null;
+  mobilityView.value = pose;
+  Object.assign(choices, resolveRecipe(model, recipe).choices);
+  selectionNote = '';
+  syncSelects();
+  await draw(prior);
+  if (version !== lookupVersion || renderSequence !== sequence) return;
+  if (lastError) selectedEdition = priorEdition;
+  else document.getElementById('edition-number').value = '';
+ } catch (error) {
+  if (version === lookupVersion) status.textContent = 'Could not mix this look. ' + error.message;
+ } finally {
+  shuffle.disabled = false;
+ }
 };
 let keepAddress = viewParameters.has('edition') || viewParameters.has('recipe');
 document.getElementById('reset').onclick = async () => {
