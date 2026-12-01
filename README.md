@@ -20,6 +20,12 @@ node --test maker/checks/batch-wallet.test.mjs maker/checks/bind-arweave-receipt
 
 Build the browser SDK with `npm ci` followed by `npm run build:sdk` in `arcade/pages-src`. To run the full arcade stager, supply the runtime and interface files listed in [the stager](arcade/pages-src/stage-public.mjs) and your own configuration based on [the example](arcade/pages-src/config.public.example.json). The stager accepts optional title artwork separately. The maker and collection builds require separately supplied art kits.
 
+For the live holder check, build the browser SDK, make Playwright and Chrome available, then run the following from the repo root. The check reads the current owner of a real Core NFT and tests an unrelated wallet without signing.
+
+```sh
+node arcade/pages-src/verify-public-holder-rpc.cjs arcade/pages-src/config.public.example.json 4yZS1JDnwy2bwMK7Ewc4qxBEi1jhzhSKgi9MhiEcFTmh
+```
+
 ## Rights and credits
 
 First-party Nubbies source and artwork retain their existing rights. See the [arcade notices](arcade/pages-preview/THIRD_PARTY_NOTICES.cartouche.txt) for upstream component attributions and licenses. Those upstream notices describe the upstream project's own distributions.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
@@ -28,24 +29,27 @@ const pages = [{
   file: "index.html",
   path: "/",
   title: hasArcade ? "Nubbies | Solana NFT Collection, PFP Maker & Arcade" : "Nubbies | Solana NFT Collection & PFP Maker",
-  description: "A Solana NFT collection of 6,900 characters celebrating limb differences. At mint, IQ Labs on-chain technology inscribes the art and metadata.",
+  description: hasArcade
+    ? "6,900 Nubbies on Solana, inspired by limb differences. Make a PFP, play the on-chain arcade, and see how we plan to give back through resale royalties."
+    : "6,900 Nubbies on Solana, inspired by limb differences. Make a PFP and see how we plan to give back through resale royalties.",
 }, {
   file: "maker.html",
   path: "/maker.html",
   title: "Nubbies PFP Maker",
-  description: "Mix hats, hairstyles, outfits, and mobility options. Build a custom profile picture, look up one of 6,900 Nubbies, or save your portrait as a PNG.",
+  description: "Make a Nubbies profile picture, look up any of 6,900 numbered portraits, or save a full-size PNG. Mix hairstyles, hats, outfits, hands, and mobility options.",
 }];
 if (hasArcade) pages.push({
   file: "arcade/index.html",
   path: "/arcade/index.html",
-  title: "Nubbies Arcade | Play Retro Games",
-  description: "Play retro handheld games in your browser. Pick a cartridge for solo play or invite a friend to a two-player match.",
+  title: "Nubbies Arcade | On-Chain Retro Games",
+  description: "Play retro games from Solana-hosted cartridges. Start a solo game or invite a friend to a two-player match in your browser.",
 });
 
 const escape = value => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 for (const { file, path, title, description } of pages) {
   const canonical = origin + path;
-  const assetPrefix = path.startsWith("/arcade/") ? "../" : "";
+  const arcadePage = file.startsWith("arcade/");
+  const assetPrefix = arcadePage ? "../" : "";
   const properties = {
     "og:type": "website", "og:site_name": "Nubbies", "og:locale": "en_US",
     "og:title": title, "og:description": description, "og:url": canonical,
@@ -71,7 +75,15 @@ for (const { file, path, title, description } of pages) {
     tags.push(`<script type="application/ld+json">${JSON.stringify(website)}</script>`);
   }
 
-  const html = files.get(file).toString("utf8");
+  // The hosted alias is mutable even though the gateway caches assets as immutable.
+  const html = files.get(file).toString("utf8").replace(
+    /"(assets\/portal-(?:header|footer)\.(?:js|css)|poiqemon\/(?:local\.css|cart\.js))(?:\?v=[a-f0-9]{12})?"/g,
+    (reference, asset) => {
+      const bytes = files.get((arcadePage ? "arcade/" : "") + asset);
+      if (!bytes) return reference;
+      const version = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+      return `"${asset}?v=${version}"`;
+    });
   assert(/<head>.*?<\/head>/is.test(html), "Missing <head> in " + file);
   const updated = html.replace(/<head>(.*?)<\/head>/is, (_, head) => {
     const clean = head
