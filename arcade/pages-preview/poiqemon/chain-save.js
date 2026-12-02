@@ -1,4 +1,4 @@
-import { GitClient, readOwnerRepos, readLatestCommit, commitTableRef, loadTree, loadBlob, setGatewayUrls } from "../chain-sdk.js";
+import { batchWallet, GitClient, readOwnerRepos, readLatestCommit, commitTableRef, loadTree, loadBlob, setGatewayUrls } from "../chain-sdk.js";
 import { connectWallet, connection } from "../chain.js?v=holders-1";
 import { gatewayEndpoints } from "../gateway.js";
 
@@ -9,18 +9,33 @@ const marioSlot = "binjgb-v1/49fbd2f61f953d5ef28cab73e357e524c3009ad19fcf30f6a9e
 const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
   x => x.toString(16).padStart(2, "0")).join("");
 
-export async function openSaveWallet(onSign) {
+export async function openSaveWallet(onRequest) {
   const signer = await connectWallet();
   setGatewayUrls(gatewayEndpoints);
-  let signed = 0;
-  const signingWallet = {
+  let requests = 0;
+  const stopped = new AbortController();
+  async function request(transactions, sign) {
+    onRequest(++requests, transactions.length);
+    try {
+      return await sign();
+    } catch (error) {
+      // The IQ writer can retry a failed RPC call. A wallet refusal ends this
+      // action immediately, including any chunks still waiting for a signature.
+      const denied = error?.code === 4001 || /reject|denied|cancel/i.test(error?.message || "");
+      const reason = denied
+        ? new Error("Save canceled. No new checkpoint was published. Earlier confirmed steps may have fees.")
+        : error;
+      stopped.abort(reason);
+      throw reason;
+    }
+  }
+  const signingWallet = batchWallet({
     publicKey: signer.publicKey,
-    async signTransaction(tx) { const result = await signer.signTransaction(tx); onSign(++signed); return result; },
-    async signAllTransactions(txs) {
-      const result = await signer.signAllTransactions(txs); signed += result.length; onSign(signed); return result;
-    },
-  };
-  return { owner: signer.publicKey.toBase58(), client: new GitClient({ connection, signer: signingWallet }) };
+    signTransaction: tx => request([tx], () => signer.signTransaction(tx)),
+    signAllTransactions: txs => request(txs, () => signer.signAllTransactions(txs)),
+  });
+  const client = new GitClient({ connection, signer: signingWallet, speed: "heavy" });
+  return { owner: signer.publicKey.toBase58(), client, stopped: stopped.signal };
 }
 
 function saveSlot() {
