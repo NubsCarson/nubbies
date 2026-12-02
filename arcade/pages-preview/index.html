@@ -9,7 +9,7 @@
 <title>Nubbies Arcade</title>
 <link rel="icon" type="image/webp" href="assets/favicon.webp">
 <link rel="stylesheet" href="assets/style.css">
-<link rel="stylesheet" href="poiqemon/local.css">
+<link rel="stylesheet" href="poiqemon/local.css?v=4fe8f31b5596">
 <link rel="stylesheet" href="assets/interface-audio.css">
 <link rel="stylesheet" href="assets/portal-footer.css">
 <link rel="stylesheet" href="assets/portal-header.css">
@@ -46,33 +46,6 @@
   </div>
 
   <div class="panel">
-    <div class="legend">
-      <div class="legend-row">
-        <button type="button" class="key-cap" data-key="up" aria-label="Up">↑</button>
-        <button type="button" class="key-cap" data-key="down" aria-label="Down">↓</button>
-        <button type="button" class="key-cap" data-key="left" aria-label="Left">←</button>
-        <button type="button" class="key-cap" data-key="right" aria-label="Right">→</button>
-        <span class="legend-sep">·</span>
-        <span class="legend-label">D-PAD</span>
-      </div>
-      <div class="legend-row">
-        <button type="button" class="key-cap" data-key="a" aria-label="A (X key)">X</button>
-        <span class="legend-label">A</span>
-        <span class="legend-sep">·</span>
-        <button type="button" class="key-cap" data-key="b" aria-label="B (Z key)">Z</button>
-        <span class="legend-label">B</span>
-      </div>
-      <div class="legend-row">
-        <div class="key-pair">
-          <button type="button" class="key-cap" data-key="start" aria-label="Start (Enter key)">Enter</button>
-          <span class="legend-label">START</span>
-        </div>
-        <div class="key-pair">
-          <button type="button" class="key-cap" data-key="select" aria-label="Select (Shift key)">Shift</button>
-          <span class="legend-label">SELECT</span>
-        </div>
-      </div>
-    </div>
     <div class="touchpad" role="group" aria-label="Game controls">
       <div class="tp-dpad" id="tp-dpad">
         <button type="button" class="tp-dpad-btn tp-up" data-key="up" aria-label="Up" aria-keyshortcuts="ArrowUp"></button>
@@ -90,12 +63,20 @@
         <button type="button" class="tp-pill" data-key="start" aria-label="Start" aria-keyshortcuts="Enter"><span>START</span></button>
       </div>
     </div>
-    <div class="volume-dial" id="volume-dial" role="button" tabindex="0" aria-label="Game volume" title="Cycle volume">
-      <div class="dial-knob" id="dial-knob">
-        <div class="dial-indicator"></div>
-      </div>
-      <div class="dial-label">VOLUME</div>
+  </div>
+
+  <div class="keyboard-legends" aria-hidden="true">
+    <kbd class="keyboard-arrows">← ↑ ↓ →</kbd>
+    <kbd class="keyboard-a">X</kbd>
+    <kbd class="keyboard-b">Z</kbd>
+    <kbd class="keyboard-select">Shift</kbd>
+    <kbd class="keyboard-start">Enter</kbd>
+  </div>
+  <div class="volume-dial" id="volume-dial" role="button" tabindex="0" aria-label="Game volume" title="Cycle volume">
+    <div class="dial-knob" id="dial-knob">
+      <div class="dial-indicator"></div>
     </div>
+    <div class="dial-label">VOLUME</div>
   </div>
 </div>
 
@@ -134,11 +115,6 @@
     </a>
   </div>
   <p class="cart-access-note" hidden>Play Super Mario Land without a wallet. Two-player games need a Nubbie in each wallet.</p>
-  <div class="guest-carts" aria-label="More cartridges">
-    <button type="button" class="metal-btn" data-cart-id="pokemon-red" aria-label="Insert Pokémon Red from Zo’s IQ Pages">Pokémon Red</button>
-    <button type="button" class="metal-btn" data-cart-id="lsdj" aria-label="Insert LSDj from Zo’s IQ Pages">LSDj</button>
-    <button type="button" class="metal-btn" data-cart-id="personal" aria-label="Open a Game Boy file from this device">Open .gb / .gbc file</button>
-  </div>
   <div class="cart-tray-hint">
     <a href="https://browser.iqlabs.dev/4Af6hgPT1TasKGMPXH9mP2dBynYQVwUtFV3e3RGMY9uo/" target="_blank" rel="noopener noreferrer">Play more on Zo’s original PoiQemon ↗</a>
   </div>
