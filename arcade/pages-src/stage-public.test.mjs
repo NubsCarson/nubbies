@@ -65,6 +65,9 @@ try{
   const files=await readdir(output,{recursive:true});
   assert(!files.some(name=>/(?:\.gbc?$|title\.png$|wallet|rehearse|brotli)/i.test(name)));
   for(const required of ["NOTICE.md","connection-settings.js","multiplayer-mode.js","cartridge.js","protocol.js","replies.js","iqpages.json"])assert(files.includes(required));
+  const stagedChain=await readFile(join(output,"chain.js"),"utf8");
+  assert.doesNotMatch(stagedChain,/maxSupportedTransactionVersion\s*:\s*0\b/);
+  assert.match(stagedChain,/maxSupportedTransactionVersion\s*:\s*1\b/);
   const mixed=structuredClone(dummy);
   mixed.cartridges.deluxe.compression="brotli";
   const compressed=join(temp,"compressed");
