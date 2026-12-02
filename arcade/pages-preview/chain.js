@@ -120,7 +120,7 @@ export async function writeSignal(signer,secret,message) {
 
 export async function readSignal(signature,secret,kind) {
   if(!signaturePattern.test(signature))throw Error("Invalid connection record.");
-  const item=await readConnection.getTransaction(signature,{commitment:"confirmed",maxSupportedTransactionVersion:0});
+  const item=await readConnection.getTransaction(signature,{commitment:"confirmed",maxSupportedTransactionVersion:1});
   if(!item?.meta||item.meta.err) throw Error("This connection record is not confirmed yet.");
   const author=item.transaction.message.getAccountKeys().get(0);
   if(!author||!item.transaction.message.isAccountSigner(0))throw Error("The record has no verified wallet signature.");

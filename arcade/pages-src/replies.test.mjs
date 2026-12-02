@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import test from "node:test";
 import {discoverReply} from "../pages-preview/replies.js";
 
@@ -157,4 +158,10 @@ test("continues polling after a confirmed-row read stalls", {timeout:17000}, asy
   });
   assert.equal(reads,2);
   assert.equal(result,accepted);
+});
+
+test("arcade chain signal lookup requests maxSupportedTransactionVersion: 1",async()=>{
+  const source=await readFile(new URL("../pages-preview/chain.js",import.meta.url),"utf8");
+  assert.doesNotMatch(source,/maxSupportedTransactionVersion\s*:\s*0\b/);
+  assert.match(source,/getTransaction\([^)]*maxSupportedTransactionVersion\s*:\s*1\b/);
 });
