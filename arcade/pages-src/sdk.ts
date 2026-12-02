@@ -20,3 +20,4 @@ export function readSignalFilename(transaction: VersionedTransactionResponse): s
   }
 }
 export { GitClient, readOwnerRepos, readLatestCommit, commitTableRef, loadTree, loadBlob, setGatewayUrls } from "@iqlabs-official/git-sdk/browser";
+export { batchWallet } from "../../maker/checks/batch-wallet.mjs";

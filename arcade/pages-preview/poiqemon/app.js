@@ -157,14 +157,21 @@ async function chainAction(button, operation) {
     const api = await import("./chain-save.js");
     const signatures = document.getElementById("sc-signatures");
     signatures.textContent = "0";
-    const wallet = await api.openSaveWallet(n => { signatures.textContent = String(n); });
+    const wallet = await api.openSaveWallet((count, size) => {
+      signatures.textContent = String(count);
+      saveProgress(size === 1 ? "Review one transaction in your wallet." : "Review a batch of " + size + " transactions in your wallet.");
+    });
     const changed = saveWallet && saveWallet.owner !== wallet.owner;
     saveWallet = wallet;
     if (changed) { saveProgress("Wallet changed. Choose your action again."); return; }
     if (!operation) { saveProgress("Wallet connected."); return; }
     const game = window.getEmulator();
     if (!game || window.arcadeMatch) throw Error("Insert a solo cartridge first.");
-    saveProgress(await api[operation](game, wallet, saveProgress));
+    const action = api[operation](game, wallet, saveProgress);
+    const declined = new Promise((_, reject) => {
+      wallet.stopped.addEventListener("abort", () => reject(wallet.stopped.reason), { once: true });
+    });
+    saveProgress(await Promise.race([action, declined]));
   } catch (error) { saveProgress(error.message || "Could not access your save."); }
   finally { saving = false; updateSaveView(); }
 }
