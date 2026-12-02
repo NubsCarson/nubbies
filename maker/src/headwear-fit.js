@@ -27,34 +27,25 @@ const independentHeadwear = new Set(["bare", "oot-cap-hair", "milady-cat-earmuff
 const skinTrimHats = new Set(["fried-egg-hat", "ufo-hat"]);
 const rockfishCap = "illit-rockfish-cap";
 
-export function isCrownCovering(headwear) {
-  return !independentHeadwear.has(headwear);
-}
-
 export function alignHeadwear(alpha, width, headwear) {
-  const isCrewCap = headwear === crewCap;
-  if (headwear !== rockfishCap && !isCrewCap) return false;
+  if (headwear !== rockfishCap) return false;
   const source = new Uint8ClampedArray(alpha);
   const billAnchor = 875;
-  const crownSeam = 254;
   const height = headwearMaskHeight;
   // Hold the front of the bill and bring the rear of the crown toward the head.
   for (let x = 0; x < width; x++) {
-    const sourceX = isCrewCap ? x : Math.round(billAnchor + (x - billAnchor) / .925);
+    const sourceX = Math.round(billAnchor + (x - billAnchor) / .925);
     if (sourceX < 0 || sourceX >= width) continue;
     const rise = .045 * (sourceX - billAnchor);
     const riseInPixels = Math.floor(rise);
     const riseFraction = rise - riseInPixels;
     for (let y = 0; y < height; y++) {
-      // Give the crew cap a lower crown while preserving the bill and piping.
-      const crewY = isCrewCap ? y + Math.min(0, y - crownSeam) * .13 : 0;
-      const top = isCrewCap ? Math.floor(crewY) : y + riseInPixels;
-      const fraction = isCrewCap ? crewY - top : riseFraction;
+      const top = y + riseInPixels;
       const target = (y * width + x) * 4;
       const index = (top * width + sourceX) * 4;
       const below = index + width * 4;
-      const upperAlpha = top >= 0 && top < height ? source[index + 3] * (1 - fraction) : 0;
-      const lowerAlpha = top + 1 >= 0 && top + 1 < height ? source[below + 3] * fraction : 0;
+      const upperAlpha = top >= 0 && top < height ? source[index + 3] * (1 - riseFraction) : 0;
+      const lowerAlpha = top + 1 >= 0 && top + 1 < height ? source[below + 3] * riseFraction : 0;
       const opacity = upperAlpha + lowerAlpha;
       alpha[target + 3] = Math.round(opacity);
       if (upperAlpha && lowerAlpha) {
@@ -269,7 +260,7 @@ export function headSilhouetteMask(base, width) {
 export function fitHeadwearLayers(layers, choices) {
   const fit = headwearFit(choices);
   const hat = layers.get("Headwear");
-  const tuckCrown = layers.has("Hair") && isCrownCovering(choices.Headwear);
+  const tuckCrown = layers.has("Hair") && !independentHeadwear.has(choices.Headwear);
   if (!hat) return;
   const width = hat.width, height = headwearMaskHeight;
   if (choices.Headwear === crewCap && layers.has("Expression") && layers.has("Base")) {
@@ -288,7 +279,7 @@ export function fitHeadwearLayers(layers, choices) {
   const hatContext = hat.getContext("2d");
   const hatPixels = hatContext.getImageData(0, 0, width, height);
   const alpha = hatPixels.data;
-  const aligned = choices.Headwear !== crewCap && alignHeadwear(alpha, width, choices.Headwear);
+  const aligned = alignHeadwear(alpha, width, choices.Headwear);
   if (trimHeadwearSkin(alpha, width, choices.Headwear) || aligned) hatContext.putImageData(hatPixels, 0, 0);
   if (!fit && !tuckCrown) return;
   const mask = new OffscreenCanvas(width, height);
