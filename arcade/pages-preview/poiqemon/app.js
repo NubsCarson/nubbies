@@ -159,7 +159,7 @@ async function chainAction(button, operation) {
     signatures.textContent = "0";
     const wallet = await api.openSaveWallet((count, size) => {
       signatures.textContent = String(count);
-      saveProgress(size === 1 ? "Review one transaction in your wallet." : "Review a batch of " + size + " transactions in your wallet.");
+      saveProgress(size === 1 ? "Approve one funding transfer in your wallet. Unused SOL returns automatically." : "Review a batch of " + size + " transactions in your wallet.");
     });
     const changed = saveWallet && saveWallet.owner !== wallet.owner;
     saveWallet = wallet;

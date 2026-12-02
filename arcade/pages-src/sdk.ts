@@ -3,7 +3,8 @@ import iq from "@iqlabs-official/solana-sdk";
 import {Buffer} from "buffer";
 import type {VersionedTransactionResponse} from "@solana/web3.js";
 
-export {Connection,Keypair,PublicKey} from "@solana/web3.js";
+export {Connection,Keypair,PublicKey,SystemProgram,Transaction} from "@solana/web3.js";
+export {ed25519} from "@noble/curves/ed25519.js";
 export {iq};
 
 const coder = new BorshInstructionCoder(iq.contract.IQ_IDL);
@@ -21,3 +22,4 @@ export function readSignalFilename(transaction: VersionedTransactionResponse): s
 }
 export { GitClient, readOwnerRepos, readLatestCommit, commitTableRef, loadTree, loadBlob, setGatewayUrls } from "@iqlabs-official/git-sdk/browser";
 export { batchWallet, sameSignedTransaction } from "../../maker/checks/batch-wallet.mjs";
+export { saveKeyMessage, normalizeSignatureBytes, deriveSaveKeypair, estimateSaveCost, topUpBurner, sweepBurner } from "./save-burner.mjs";

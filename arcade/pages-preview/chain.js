@@ -1,4 +1,4 @@
-import {Connection,PublicKey,iq,readSignalFilename} from "./chain-sdk.js";
+import {Connection,PublicKey,iq,normalizeSignatureBytes,readSignalFilename} from "./chain-sdk.js";
 import {notifyTableRow,readFromGateway} from "./gateway.js";
 import {configureNetwork} from "./connection-settings.js";
 import {decodeCartridge} from "./cartridge.js";
@@ -90,8 +90,15 @@ export {connection};
 export async function connectWallet() {
   const wallet=window.phantom?.solana??window.solflare??window.solana;
   if(!wallet?.connect||!wallet.signTransaction||!wallet.signAllTransactions)throw Error("Open the arcade in a browser with a Solana wallet.");
-  const {publicKey}=await wallet.connect();
-  const signer={publicKey:new PublicKey(publicKey.toString()),signTransaction:wallet.signTransaction.bind(wallet),signAllTransactions:wallet.signAllTransactions.bind(wallet)};
+  const connected=await wallet.connect();
+  const key=connected?.publicKey??wallet.publicKey;
+  if(!key)throw Error("Select an account in your Solana wallet.");
+  const signer={
+    publicKey:new PublicKey(key.toString()),
+    signTransaction:wallet.signTransaction.bind(wallet),
+    signAllTransactions:wallet.signAllTransactions.bind(wallet),
+    signMessage:typeof wallet.signMessage==="function"?async message=>normalizeSignatureBytes(await wallet.signMessage(message,"utf8")):undefined,
+  };
   return signer;
 }
 
@@ -127,7 +134,7 @@ export async function writeSignal(signer,secret,message) {
 
 export async function readSignal(signature,secret,kind) {
   if(!signaturePattern.test(signature))throw Error("Invalid connection record.");
-  const item=await readConnection.getTransaction(signature,{commitment:"confirmed",maxSupportedTransactionVersion:0});
+  const item=await readConnection.getTransaction(signature,{commitment:"confirmed",maxSupportedTransactionVersion:1});
   if(!item?.meta||item.meta.err) throw Error("This connection record is not confirmed yet.");
   const author=item.transaction.message.getAccountKeys().get(0);
   if(!author||!item.transaction.message.isAccountSigner(0))throw Error("The record has no verified wallet signature.");

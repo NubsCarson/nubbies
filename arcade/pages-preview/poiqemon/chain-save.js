@@ -1,4 +1,17 @@
-import { batchWallet, GitClient, readOwnerRepos, readLatestCommit, commitTableRef, loadTree, loadBlob, setGatewayUrls } from "../chain-sdk.js";
+import {
+  batchWallet,
+  deriveSaveKeypair,
+  estimateSaveCost,
+  GitClient,
+  readOwnerRepos,
+  readLatestCommit,
+  commitTableRef,
+  loadTree,
+  loadBlob,
+  setGatewayUrls,
+  sweepBurner,
+  topUpBurner,
+} from "../chain-sdk.js";
 import { connectWallet, connection } from "../chain.js?v=holders-1";
 import { gatewayEndpoints } from "../gateway.js";
 
@@ -8,10 +21,20 @@ export const repoName = "nubbies-arcade-saves";
 const marioSlot = "binjgb-v1/49fbd2f61f953d5ef28cab73e357e524c3009ad19fcf30f6a9ee0ae273be41dc.delta-state.gz";
 const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
   x => x.toString(16).padStart(2, "0")).join("");
+const isDenied = error => error?.code === 4001 || /reject|denied|cancel/i.test(error?.message || "");
+
+let sessionBurner = null; // In-memory only: { owner, origin, keypair }
 
 export async function openSaveWallet(onRequest) {
   const signer = await connectWallet();
+  const owner = signer.publicKey.toBase58();
+  const origin = location.origin;
+  if (sessionBurner && (sessionBurner.owner !== owner || sessionBurner.origin !== origin)) {
+    sessionBurner = null;
+  }
   setGatewayUrls(gatewayEndpoints);
+  // Initialize git-sdk's Solana connection before any read calls without giving it main-wallet signing access.
+  new GitClient({ connection, signer: { publicKey: signer.publicKey }, speed: "heavy" });
   let requests = 0;
   const stopped = new AbortController();
   async function request(transactions, sign) {
@@ -19,23 +42,46 @@ export async function openSaveWallet(onRequest) {
     try {
       return await sign();
     } catch (error) {
-      // The IQ writer can retry a failed RPC call. A wallet refusal ends this
-      // action immediately, including any chunks still waiting for a signature.
-      const denied = error?.code === 4001 || /reject|denied|cancel/i.test(error?.message || "");
-      const reason = denied
-        ? new Error("Save canceled. No new checkpoint was published. Earlier confirmed steps may have fees.")
+      const reason = isDenied(error)
+        ? new Error("Save canceled. No new checkpoint was published.")
         : error;
       stopped.abort(reason);
       throw reason;
     }
   }
-  const signingWallet = batchWallet({
+  const fundingWallet = batchWallet({
     publicKey: signer.publicKey,
     signTransaction: tx => request([tx], () => signer.signTransaction(tx)),
     signAllTransactions: txs => request(txs, () => signer.signAllTransactions(txs)),
   });
-  const client = new GitClient({ connection, signer: signingWallet, speed: "heavy" });
-  return { owner: signer.publicKey.toBase58(), client, stopped: stopped.signal };
+  async function unlockBurner(report, bytes) {
+    if (sessionBurner && sessionBurner.owner === owner && sessionBurner.origin === origin) {
+      return sessionBurner.keypair;
+    }
+    if (typeof signer.signMessage !== "function") {
+      throw Error("This wallet does not support message signing for arcade save keys.");
+    }
+    report?.("Sign one message in your wallet to unlock your arcade save key.", bytes);
+    try {
+      const keypair = await deriveSaveKeypair(signer.signMessage, origin, owner);
+      sessionBurner = { owner, origin, keypair };
+      return keypair;
+    } catch (error) {
+      const reason = isDenied(error)
+        ? new Error("Save key unlock canceled.")
+        : error;
+      stopped.abort(reason);
+      throw reason;
+    }
+  }
+  return {
+    owner,
+    publicKey: signer.publicKey,
+    canSignMessage: typeof signer.signMessage === "function",
+    fundingWallet,
+    unlockBurner,
+    stopped: stopped.signal,
+  };
 }
 
 function saveSlot() {
@@ -72,14 +118,13 @@ export async function saveToChain(game, wallet, report) {
   const slot = saveSlot();
   const content = await compressedState(game, slot);
   const compressedBytes = atob(content).length;
-  report("Checking the saved checkpoint…", compressedBytes);
-  const ref = commitTableRef(wallet.owner, repoName);
-  const repos = await readOwnerRepos(wallet.owner);
-  if (!repos.some(r => r.name === repoName)) {
-    report("Approve creating your save repository in your wallet.", compressedBytes);
-    await wallet.client.createRepo({ name: repoName, description: "Nubbies arcade checkpoints", isPublic: false, timestamp: Date.now() });
-  }
-  const head = await readLatestCommit(ref);
+  const burner = await wallet.unlockBurner(report, compressedBytes);
+  const burnerOwner = burner.publicKey.toBase58();
+  report("Checking the saved checkpoint...", compressedBytes);
+  const ref = commitTableRef(burnerOwner, repoName);
+  const repos = await readOwnerRepos(burnerOwner);
+  const hasRepo = repos.some(r => r.name === repoName);
+  const head = hasRepo ? await readLatestCommit(ref) : null;
   const tree = head ? await loadTree(head.treeTxId) : {};
   if (tree[slot]?.hash === await digest(content)) return "This checkpoint is already saved.";
   // IQ Git commits a full file tree. Preserve any other games in the repo.
@@ -89,25 +134,73 @@ export async function saveToChain(game, wallet, report) {
     if (await digest(old) !== entry.hash) throw Error("Could not verify an existing save file.");
     files[path] = old;
   }
-  if ((await readLatestCommit(ref))?.id !== head?.id) throw Error("Your saves changed on another device. Try again.");
+  if (hasRepo && (await readLatestCommit(ref))?.id !== head?.id) {
+    throw Error("Your saves changed on another device. Try again.");
+  }
   files[slot] = content;
-  report("Approve the save in your wallet. Keep this tab open.", compressedBytes);
-  if (window.getEmulator() !== game || saveSlot() !== slot) throw Error("Cartridge changed. Save the current game again.");
-  const commit = await wallet.client.commit(repoName, "Save " + window.GB.currentCart(), files);
+  if (window.getEmulator() !== game || saveSlot() !== slot) {
+    throw Error("Cartridge changed. Save the current game again.");
+  }
+  const treeBytes = Object.keys(files).reduce((sum, path) => sum + path.length + 190, 64);
+  const estimate = await estimateSaveCost({
+    connection,
+    burner,
+    repoName,
+    blobBytes: content.length,
+    treeBytes,
+    hasRepo,
+  });
+  report("Approve one funding transfer in your wallet. Unused SOL returns automatically.", compressedBytes);
+  await topUpBurner(connection, wallet.fundingWallet, burner.publicKey, estimate.target, estimate.rentMin);
+
+  const client = new GitClient({ connection, signer: burner, speed: "heavy" });
+  let commit;
+  try {
+    if (estimate.needRepoSetup) {
+      report("Setting up your on-chain save repository...", compressedBytes);
+      await client.createRepo({
+        name: repoName,
+        description: "Nubbies arcade checkpoints",
+        isPublic: false,
+        timestamp: Date.now(),
+      });
+    }
+    report("Saving checkpoint on Solana...", compressedBytes);
+    if (window.getEmulator() !== game || saveSlot() !== slot) {
+      throw Error("Cartridge changed. Save the current game again.");
+    }
+    commit = await client.commit(repoName, "Save " + window.GB.currentCart(), files);
+  } finally {
+    try {
+      if (commit) report("Returning unused SOL to your wallet...", compressedBytes);
+      await sweepBurner(connection, burner, wallet.publicKey);
+    } catch {
+      // Best effort: never mask a landed checkpoint or write error if refund confirmation stalls.
+    }
+  }
   return "Saved on Solana · " + commit.id.slice(0, 8);
 }
 
 export async function loadFromChain(game, wallet, report) {
-  report("Looking for your checkpoint…");
   const slot = saveSlot();
-  const repos = await readOwnerRepos(wallet.owner);
+  const candidates = [];
+  if (wallet.canSignMessage) {
+    const burner = await wallet.unlockBurner(report);
+    candidates.push({ owner: burner.publicKey.toBase58(), repos: [repoName] });
+  }
+  candidates.push({ owner: wallet.owner, repos: slot === marioSlot ? [repoName] : [repoName, "gb-saves"] });
+  report("Looking for your checkpoint...");
   let entry;
-  for (const name of slot === marioSlot ? [repoName] : [repoName, "gb-saves"]) {
-    if (!repos.some(r => r.name === name)) continue;
-    const head = await readLatestCommit(commitTableRef(wallet.owner, name));
-    if (!head) continue;
-    const tree = await loadTree(head.treeTxId);
-    entry = tree[slot] || (name === "gb-saves" && tree[slot.replace(/\.gz$/, "")]);
+  for (const candidate of candidates) {
+    const repos = await readOwnerRepos(candidate.owner);
+    for (const name of candidate.repos) {
+      if (!repos.some(r => r.name === name)) continue;
+      const head = await readLatestCommit(commitTableRef(candidate.owner, name));
+      if (!head) continue;
+      const tree = await loadTree(head.treeTxId);
+      entry = tree[slot] || (name === "gb-saves" && tree[slot.replace(/\.gz$/, "")]);
+      if (entry) break;
+    }
     if (entry) break;
   }
   if (!entry) return "No save for this cartridge in this wallet yet.";
@@ -132,7 +225,7 @@ export async function loadFromChain(game, wallet, report) {
   }
   const base = await window.GB.saveReference();
   const fingerprint = new Uint8Array(await crypto.subtle.digest("SHA-256", base));
-  if (offset !== payload.length || base.length !== max || !fingerprint.every((v,i) => v === payload[i])) {
+  if (offset !== payload.length || base.length !== max || !fingerprint.every((v, i) => v === payload[i])) {
     throw Error("This checkpoint belongs to a different emulator build.");
   }
   const state = payload.subarray(32);
