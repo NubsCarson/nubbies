@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { prepareMakerStartup } from "./prepare-maker-startup.mjs";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -24,6 +25,7 @@ const files = new Map(await Promise.all(names.map(async name => {
   return [name, await readFile(join(input, name))];
 })));
 assert(files.has("index.html") && files.has("maker.html"), "Expected the Nubbies homepage and maker");
+if (files.has("maker.bundle.gz")) prepareMakerStartup(files);
 const hasArcade = files.has("arcade/index.html");
 const pages = [{
   file: "index.html",

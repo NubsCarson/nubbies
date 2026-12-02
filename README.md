@@ -15,7 +15,7 @@ This source snapshot excludes cartridge ROMs, title screens, artwork, cabinet im
 Use Node.js 24 or later.
 
 ```sh
-node --test maker/checks/batch-wallet.test.mjs maker/checks/bind-arweave-receipts.test.mjs arcade/pages-src/replies.test.mjs
+node --test maker/checks/batch-wallet.test.mjs maker/checks/bind-arweave-receipts.test.mjs maker/checks/save-burner.test.mjs arcade/pages-src/replies.test.mjs
 ```
 
 Build the browser SDK with `npm ci` followed by `npm run build:sdk` in `arcade/pages-src`. To run the full arcade stager, supply the runtime and interface files listed in [the stager](arcade/pages-src/stage-public.mjs) and your own configuration based on [the example](arcade/pages-src/config.public.example.json). The stager accepts optional title artwork separately. The maker and collection builds require separately supplied art kits.
@@ -31,3 +31,10 @@ node arcade/pages-src/verify-public-holder-rpc.cjs arcade/pages-src/config.publi
 First-party Nubbies source and artwork retain their existing rights. See the [arcade notices](arcade/pages-preview/THIRD_PARTY_NOTICES.cartouche.txt) for upstream component attributions and licenses. Those upstream notices describe the upstream project's own distributions.
 
 Zo created the original [PoiQemon arcade](https://browser.iqlabs.dev/4Af6hgPT1TasKGMPXH9mP2dBynYQVwUtFV3e3RGMY9uo/). King Terry inspired holder play. See the [component and artwork credits](arcade/pages-preview/NOTICE.md).
+
+
+## Local arcade changes
+
+The tray has three cartridges: Super Mario Land, Pac-Man, and Super Mario Bros. Deluxe. The link below them opens Zo’s original PoiQemon arcade. The source repository contains the loader and cartridge references.
+
+Save Center keeps browser saves and offers an IQ Git checkpoint for the selected wallet. Pokémon Red and LSDj use cartridge RAM. Super Mario Land Rev 1 uses a compressed emulator checkpoint tied to the ROM and emulator version. On the first Save or Load in a session, Save Center asks for one message signature to derive a deterministic origin-isolated save keypair in memory (reset on wallet switch). Saving estimates live Solana rent and fees via `getMinimumBalanceForRentExemption`, prompts for one funding transfer from the connected wallet (guarded against unexpected wallet mutations while allowing bounded ComputeBudget and Lighthouse guards), signs all IQ Git writes automatically with the save keypair using v1 transactions when active on-chain, and sweeps leftover SOL back to the connected wallet automatically. Loading checks the derived save keypair's `nubbies-arcade-saves` repo first, then falls back to the connected wallet's `nubbies-arcade-saves` repo and Zo’s `gb-saves` battery-save filenames for the two matching games. Duplicate saves and in-session loads require no wallet transaction approvals.

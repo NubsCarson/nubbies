@@ -50,41 +50,41 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !cartTray.inert) closeTray();
 });
 
-const soloFile=document.getElementById("solo-rom-file");
-cart.addEventListener("click",()=>{
-  if(document.body.dataset.cartridgeSource==="local-file") {
-    soloFile.value="";
-    soloFile.click();
-  } else {
-    insertSolo();
-  }
-});
-soloFile.addEventListener("change",()=>{
-  if(soloFile.files[0]) insertSolo(soloFile.files[0]);
+const soloFile = document.getElementById("solo-rom-file");
+let inserting = false, fileTarget;
+for (const button of cartTray.querySelectorAll("[data-cart-id]")) {
+  button.addEventListener("click", () => {
+    if (button.dataset.cartId === "personal" || (button === cart && document.body.dataset.cartridgeSource === "local-file")) {
+      fileTarget = button; soloFile.value = ""; soloFile.click();
+    } else void insertSolo(button);
+  });
+}
+soloFile.addEventListener("change", () => {
+  if (fileTarget && soloFile.files[0]) void insertSolo(fileTarget, soloFile.files[0]);
 });
 
-async function insertSolo(file) {
-  cart.disabled = true;
+async function insertSolo(button, file) {
+  if (inserting) return;
+  if (window.GB.currentCart() && !confirm("Switch cartridges? Save any progress you want to keep first.")) return;
+  inserting = true;
   cartOverlay.disabled = true;
   closeTray();
-  const main = cartOverlay.querySelector(".lcd-msg-main");
-  const sub = cartOverlay.querySelector(".lcd-msg-sub");
+  const main = cartOverlay.querySelector(".lcd-msg-main"), sub = cartOverlay.querySelector(".lcd-msg-sub");
   main.textContent = "LOADING…";
-  sub.textContent = "Super Mario Land · Rev 1";
+  sub.textContent = button.getAttribute("aria-label") || button.textContent.trim();
   try {
-    if(document.body.dataset.cartridgeSource==="inscription"){
-      file=await window.readArcadeCart("marioland");
-    }
+    const id = button.dataset.cartId;
+    if (!file && id !== "marioland-rev1") file = await (await import("./library.js")).readGuestCart(id);
+    else if (!file && document.body.dataset.cartridgeSource === "inscription") file = await window.readArcadeCart("marioland");
     await binjgbPromise;
-    await window.GB.insertCart(cart.dataset.cartId,file);
+    await window.GB.insertCart(id, file);
     cartOverlay.hidden = true;
-    cart.classList.add("inserted");
+    for (const c of cartTray.querySelectorAll("[data-cart-id]")) {
+      const inserted = c === button && id !== "personal"; c.disabled = inserted; c.classList.toggle("inserted", inserted);
+    }
     openCartTray.blur();
   } catch (error) {
-    console.error("Cartridge failed to start", error);
     main.textContent = "INSERT FAILED";
     sub.textContent = error instanceof Error ? error.message : "Choose the cartridge to retry";
-    cart.disabled = false;
-    cartOverlay.disabled = false;
-  }
+  } finally { inserting = false; cartOverlay.disabled = false; }
 }

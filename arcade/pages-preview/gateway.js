@@ -1,4 +1,5 @@
 let endpoints=[];
+export {endpoints as gatewayEndpoints};
 
 export function gatewayUrl(value){
   const url=URL.canParse(value)?new URL(value):null;

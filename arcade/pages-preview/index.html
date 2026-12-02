@@ -9,7 +9,7 @@
 <title>Nubbies Arcade</title>
 <link rel="icon" type="image/webp" href="assets/favicon.webp">
 <link rel="stylesheet" href="assets/style.css">
-<link rel="stylesheet" href="poiqemon/local.css">
+<link rel="stylesheet" href="poiqemon/local.css?v=4fe8f31b5596">
 <link rel="stylesheet" href="assets/interface-audio.css">
 <link rel="stylesheet" href="assets/portal-footer.css">
 <link rel="stylesheet" href="assets/portal-header.css">
@@ -28,10 +28,10 @@
       <span class="power-led" aria-hidden="true"></span>
       <div class="lcd">
         <canvas id="lcd" width="160" height="144" aria-label="Game Boy screen"></canvas>
-        <button class="lcd-overlay" id="lcd-overlay" type="button" aria-label="Choose a cartridge" aria-controls="cart-tray">
+        <button class="lcd-overlay" id="lcd-overlay" type="button" aria-label="Play: choose a cartridge" aria-controls="cart-tray">
           <span class="lcd-logo" aria-hidden="true"></span>
           <span class="lcd-msg-main">NO CARTRIDGE</span>
-          <span class="lcd-msg-sub">Choose a cartridge</span>
+          <span class="lcd-msg-sub"><span class="play-with-click">Click to play</span><span class="play-with-touch">Tap to play</span></span>
         </button>
       </div>
     </div>
@@ -46,33 +46,6 @@
   </div>
 
   <div class="panel">
-    <div class="legend">
-      <div class="legend-row">
-        <button type="button" class="key-cap" data-key="up" aria-label="Up">↑</button>
-        <button type="button" class="key-cap" data-key="down" aria-label="Down">↓</button>
-        <button type="button" class="key-cap" data-key="left" aria-label="Left">←</button>
-        <button type="button" class="key-cap" data-key="right" aria-label="Right">→</button>
-        <span class="legend-sep">·</span>
-        <span class="legend-label">D-PAD</span>
-      </div>
-      <div class="legend-row">
-        <button type="button" class="key-cap" data-key="a" aria-label="A (X key)">X</button>
-        <span class="legend-label">A</span>
-        <span class="legend-sep">·</span>
-        <button type="button" class="key-cap" data-key="b" aria-label="B (Z key)">Z</button>
-        <span class="legend-label">B</span>
-      </div>
-      <div class="legend-row">
-        <div class="key-pair">
-          <button type="button" class="key-cap" data-key="start" aria-label="Start (Enter key)">Enter</button>
-          <span class="legend-label">START</span>
-        </div>
-        <div class="key-pair">
-          <button type="button" class="key-cap" data-key="select" aria-label="Select (Shift key)">Shift</button>
-          <span class="legend-label">SELECT</span>
-        </div>
-      </div>
-    </div>
     <div class="touchpad" role="group" aria-label="Game controls">
       <div class="tp-dpad" id="tp-dpad">
         <button type="button" class="tp-dpad-btn tp-up" data-key="up" aria-label="Up" aria-keyshortcuts="ArrowUp"></button>
@@ -90,12 +63,20 @@
         <button type="button" class="tp-pill" data-key="start" aria-label="Start" aria-keyshortcuts="Enter"><span>START</span></button>
       </div>
     </div>
-    <div class="volume-dial" id="volume-dial" role="button" tabindex="0" aria-label="Game volume" title="Cycle volume">
-      <div class="dial-knob" id="dial-knob">
-        <div class="dial-indicator"></div>
-      </div>
-      <div class="dial-label">VOLUME</div>
+  </div>
+
+  <div class="keyboard-legends" aria-hidden="true">
+    <kbd class="keyboard-arrows">← ↑ ↓ →</kbd>
+    <kbd class="keyboard-a">X</kbd>
+    <kbd class="keyboard-b">Z</kbd>
+    <kbd class="keyboard-select">Shift</kbd>
+    <kbd class="keyboard-start">Enter</kbd>
+  </div>
+  <div class="volume-dial" id="volume-dial" role="button" tabindex="0" aria-label="Game volume" title="Cycle volume">
+    <div class="dial-knob" id="dial-knob">
+      <div class="dial-indicator"></div>
     </div>
+    <div class="dial-label">VOLUME</div>
   </div>
 </div>
 
@@ -108,19 +89,19 @@
 <!-- ============ CARTRIDGE TRAY (slides up from bottom) ============ -->
 <div class="cart-tray-backdrop" id="cart-tray-backdrop" hidden></div>
 <div class="cart-tray" id="cart-tray" hidden inert>
-  <input type="file" id="solo-rom-file" accept=".gb" hidden>
+  <input type="file" id="solo-rom-file" accept=".gb,.gbc" hidden>
   <div class="cart-tray-handle">
     <div class="cart-tray-handle-bar"></div>
     <button class="cart-tray-close" id="cart-tray-close" aria-label="Close">✕</button>
   </div>
   <div class="cart-tray-title">◆ AVAILABLE CARTRIDGES ◆</div>
   <div class="cart-tray-cards">
-    <button class="cart" type="button" data-cart-id="marioland-rev1" aria-label="Insert Super Mario Land Rev 1">
+    <button class="cart" type="button" data-cart-id="marioland-rev1" aria-label="Super Mario Land Rev 1, free solo play">
       <span class="cart-top" aria-hidden="true"></span>
       <span class="cart-label">
         <img src="assets/marioland-title.png" width="160" height="144" alt="">
       </span>
-      <span class="cart-id">SOLO</span>
+      <span class="cart-id free-solo">FREE SOLO</span>
     </button>
     <a class="cart" href="?game=pacman" data-link-game="pacman" aria-label="Pac-Man, two-player Game Link">
       <span class="cart-top" aria-hidden="true"></span>
@@ -133,6 +114,7 @@
       <span class="cart-id">2 PLAYERS</span>
     </a>
   </div>
+  <p class="cart-access-note" hidden>Play Super Mario Land without a wallet. Two-player games need a Nubbie in each wallet.</p>
   <div class="cart-tray-hint">
     <a href="https://browser.iqlabs.dev/4Af6hgPT1TasKGMPXH9mP2dBynYQVwUtFV3e3RGMY9uo/" target="_blank" rel="noopener noreferrer">Play more on Zo’s original PoiQemon ↗</a>
   </div>
@@ -140,25 +122,28 @@
 
 <dialog id="save-center" class="modal-window" aria-labelledby="modal-title">
   <div class="modal-titlebar">
-    <span class="modal-title" id="modal-title">◆ SAVE CENTER</span>
+    <span class="modal-title" id="modal-title">◆ ONCHAIN SAVE CENTER</span>
     <form method="dialog"><button class="modal-close" aria-label="Close">✕</button></form>
   </div>
   <div class="modal-body">
     <div class="modal-section">
-      <div class="modal-row">
-        <span class="modal-k">GAME</span>
-        <span class="modal-v">Super Mario Land · Rev 1</span>
-      </div>
-      <div class="modal-row">
-        <span class="modal-k">STORAGE</span>
-        <span class="modal-v">This browser</span>
-      </div>
+      <div class="modal-row"><span class="modal-k">GAME</span><span class="modal-v" id="sc-game">No cartridge</span></div>
+      <div class="modal-row"><span class="modal-k">WALLET</span><span class="modal-v" id="sc-wallet">Disconnected</span></div>
+      <div class="modal-row"><span class="modal-k">IQ GIT</span><span class="modal-v">nubbies-arcade-saves</span></div>
+      <div class="modal-row"><span class="modal-k">WALLET REQUESTS</span><span class="modal-v" id="sc-signatures">0</span></div>
+      <div class="modal-row" id="sc-size-row" hidden><span class="modal-k">PAYLOAD</span><span class="modal-v" id="sc-size"></span></div>
     </div>
-    <div class="modal-section modal-actions">
-      <button class="chain-btn" id="sc-save" type="button">SAVE GAME</button>
-      <button class="chain-btn" id="sc-load" type="button">LOAD GAME</button>
+    <p class="save-note">On-chain checkpoints are public. Your wallet can approve several save transactions together. On-chain saves incur IQ and network fees. A new wallet may also pay account rent. Loading is free.</p>
+    <button type="button" class="chain-btn" id="sc-connect">CONNECT WALLET</button>
+    <div id="sc-chain-actions" class="modal-section modal-actions" hidden>
+      <button class="chain-btn" id="sc-upload" type="button">SAVE TO CHAIN</button>
+      <button class="chain-btn" id="sc-download" type="button">LOAD FROM CHAIN</button>
     </div>
     <div class="modal-log" id="sc-status" role="status"></div>
+    <details class="sc-browser"><summary>This browser</summary><div class="modal-actions">
+      <button class="metal-btn" id="sc-save" type="button">Save locally</button>
+      <button class="metal-btn" id="sc-load" type="button">Load local save</button>
+    </div></details>
   </div>
 </dialog>
 

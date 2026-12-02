@@ -124,13 +124,62 @@ const saveCenter = document.getElementById("save-center");
 const saveStatus = document.getElementById("sc-status");
 const saveButton = document.getElementById("sc-save");
 const loadButton = document.getElementById("sc-load");
+const connectSave = document.getElementById("sc-connect");
+const chainActions = document.getElementById("sc-chain-actions");
+let saveWallet;
+let saving = false;
+function updateSaveView() {
+  const ready = Boolean(window.getEmulator()) && !window.arcadeMatch;
+  const id = window.GB?.currentCart();
+  const titles = {"marioland-rev1":"Super Mario Land · Rev 1", "pokemon-red":"Pokémon Red", lsdj:"LSDj"};
+  document.getElementById("sc-game").textContent = ready ? titles[id] || "Personal cartridge" : "No solo cartridge";
+  document.getElementById("sc-wallet").textContent = saveWallet ? saveWallet.owner.slice(0, 5) + "…" + saveWallet.owner.slice(-5) : "Disconnected";
+  connectSave.hidden = Boolean(saveWallet);
+  chainActions.hidden = !saveWallet;
+  saveButton.disabled = loadButton.disabled = saving || !ready;
+  for (const button of [connectSave, ...chainActions.querySelectorAll("button")]) button.disabled = saving || !ready || !titles[id];
+}
+function saveProgress(text, bytes) {
+  saveStatus.textContent = text;
+  if (bytes !== undefined) document.getElementById("sc-size-row").hidden = false;
+  if (bytes !== undefined) document.getElementById("sc-size").textContent = bytes.toLocaleString() + " bytes · gzip";
+}
 document.getElementById("open-save-center").addEventListener("click", () => {
-  const ready = Boolean(window.getEmulator());
-  saveButton.disabled = loadButton.disabled = !ready;
-  saveStatus.textContent = ready ? "Save or load your progress in this browser." : "Insert a solo cartridge first.";
+  updateSaveView();
+  if (!saving) document.getElementById("sc-size-row").hidden = true;
+  if (!saving) saveProgress(saveButton.disabled ? "Insert a solo cartridge first." : window.GB.currentCart()?.startsWith("personal-") ? "Personal cartridges save in this browser." : "");
   saveCenter.showModal();
 });
-
+async function chainAction(button, operation) {
+  if (saving || button.disabled) return;
+  saving = true; updateSaveView();
+  try {
+    const api = await import("./chain-save.js");
+    const signatures = document.getElementById("sc-signatures");
+    signatures.textContent = "0";
+    const wallet = await api.openSaveWallet((count, size) => {
+      signatures.textContent = String(count);
+      saveProgress(size === 1 ? "Approve one funding transfer in your wallet. Unused SOL returns automatically." : "Review a batch of " + size + " transactions in your wallet.");
+    });
+    const changed = saveWallet && saveWallet.owner !== wallet.owner;
+    saveWallet = wallet;
+    if (changed) { saveProgress("Wallet changed. Choose your action again."); return; }
+    if (!operation) { saveProgress("Wallet connected."); return; }
+    const game = window.getEmulator();
+    if (!game || window.arcadeMatch) throw Error("Insert a solo cartridge first.");
+    const action = api[operation](game, wallet, saveProgress);
+    const declined = new Promise((_, reject) => {
+      wallet.stopped.addEventListener("abort", () => reject(wallet.stopped.reason), { once: true });
+    });
+    saveProgress(await Promise.race([action, declined]));
+  } catch (error) { saveProgress(error.message || "Could not access your save."); }
+  finally { saving = false; updateSaveView(); }
+}
+connectSave.onclick = () => chainAction(connectSave);
+for (const [id, operation] of [["sc-upload", "saveToChain"], ["sc-download", "loadFromChain"]]) {
+  const button = document.getElementById(id);
+  button.onclick = () => chainAction(button, operation);
+}
 saveButton.addEventListener("click", () => {
   try {
     const game = window.getEmulator();

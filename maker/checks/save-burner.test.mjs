@@ -1,0 +1,311 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  ComputeBudgetProgram,
+  Keypair,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+} from "../../arcade/pages-src/node_modules/@solana/web3.js/lib/index.cjs.js";
+import iq from "../../arcade/pages-src/node_modules/@iqlabs-official/solana-sdk/dist/index.js";
+import { batchWallet } from "./batch-wallet.mjs";
+import {
+  TX_FEE,
+  deriveSaveKeypair,
+  estimateSaveCost,
+  normalizeSignatureBytes,
+  saveKeyMessage,
+  sweepBurner,
+  sweepableLamports,
+  topUpBurner,
+} from "../../arcade/pages-src/save-burner.mjs";
+
+const deterministicSign = secret => async message => {
+  const bytes = new Uint8Array(secret.length + message.length);
+  bytes.set(secret, 0);
+  bytes.set(message, secret.length);
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+};
+
+function mockConnection({ endpoint, lamportsPerByte, v1Active, accounts }) {
+  const rent = size => (size + 128) * lamportsPerByte;
+  const featureGate = iq.constants.TX_V1_FEATURE_GATE;
+  const featureOwner = new PublicKey(iq.constants.FEATURE_PROGRAM_ID);
+  return {
+    rpcEndpoint: endpoint,
+    async getAccountInfo(pubkey) {
+      if (pubkey.toBase58() === featureGate) {
+        return v1Active ? { owner: featureOwner, data: Buffer.from([1, 0, 0, 0, 0, 0, 0, 0, 0]), lamports: rent(9) } : null;
+      }
+      return null;
+    },
+    async getMultipleAccountsInfo(keys) {
+      return keys.map((_, index) => accounts[index] ?? null);
+    },
+    async getMinimumBalanceForRentExemption(size) {
+      return rent(size);
+    },
+  };
+}
+
+function fakeDbRoot(totalLen = 2133, lamports = 12_000_000) {
+  const data = Buffer.alloc(totalLen);
+  // Anchor discriminator (8) + creator (32) + empty vec (4) + empty vec (4) + id len 9 + id bytes
+  data.writeUInt32LE(9, 48);
+  data.write("iq-git-v1", 52, "utf8");
+  return { owner: iq.contract.PROGRAM_ID, data, lamports };
+}
+
+test("derives deterministic origin-isolated and wallet-isolated save keypairs", async () => {
+  const secret = Uint8Array.from({ length: 32 }, (_, i) => i + 7);
+  const rawSign = deterministicSign(secret);
+  const wrappedSign = async msg => ({ signature: await rawSign(msg) });
+  const ownerA = Keypair.generate().publicKey.toBase58();
+  const ownerB = Keypair.generate().publicKey.toBase58();
+
+  assert.equal(
+    saveKeyMessage("https://nubbies.sol.site", ownerA),
+    `Nubbies Arcade Save Key\norigin: https://nubbies.sol.site\nwallet: ${ownerA}`,
+  );
+
+  const kp1 = await deriveSaveKeypair(rawSign, "https://nubbies.sol.site", ownerA);
+  const kp2 = await deriveSaveKeypair(wrappedSign, "https://nubbies.sol.site", ownerA);
+  const kpOtherOrigin = await deriveSaveKeypair(rawSign, "https://other.example", ownerA);
+  const kpOtherWallet = await deriveSaveKeypair(rawSign, "https://nubbies.sol.site", ownerB);
+
+  assert.equal(kp1.publicKey.toBase58(), kp2.publicKey.toBase58());
+  assert.deepEqual(kp1.secretKey, kp2.secretKey);
+  assert.notEqual(kp1.publicKey.toBase58(), kpOtherOrigin.publicKey.toBase58());
+  assert.notEqual(kp1.publicKey.toBase58(), kpOtherWallet.publicKey.toBase58());
+  assert.throws(() => normalizeSignatureBytes({ signature: new Uint8Array(0) }), /invalid message signature/i);
+});
+
+test("estimates dynamic rent from live RPC under SIMD-0437 vs legacy rent and v1 vs legacy chunks", async () => {
+  const burner = Keypair.generate();
+  const dbRoot = fakeDbRoot();
+
+  const simdV1 = await estimateSaveCost({
+    connection: mockConnection({
+      endpoint: "http://127.0.0.1/unit-simd-v1",
+      lamportsPerByte: 5_080,
+      v1Active: true,
+      accounts: [dbRoot, null, null, null, null, null],
+    }),
+    burner,
+    repoName: "nubbies-arcade-saves",
+    blobBytes: 13_068,
+    treeBytes: 256,
+    hasRepo: false,
+  });
+
+  const legacyRentV1 = await estimateSaveCost({
+    connection: mockConnection({
+      endpoint: "http://127.0.0.1/unit-legacy-rent-v1",
+      lamportsPerByte: 6_960,
+      v1Active: true,
+      accounts: [dbRoot, null, null, null, null, null],
+    }),
+    burner,
+    repoName: "nubbies-arcade-saves",
+    blobBytes: 13_068,
+    treeBytes: 256,
+    hasRepo: false,
+  });
+
+  // Exact v1 chunk math for 13,068 bytes (ceil(13068 / 3600) = 4 chunks, linked-list, 0 session rent).
+  assert.equal(simdV1.profile, "v1");
+  assert.equal(simdV1.blobChunks, 4);
+  assert.equal(simdV1.rentMin, 650_240);
+  assert.equal(legacyRentV1.rentMin, 890_880);
+  assert.ok(legacyRentV1.rentLamports > simdV1.rentLamports);
+  // First save exact on-chain spend before rentMin + safety + sweep tx = 93,812,520 lamports on Surfpool SIMD-0437.
+  assert.equal(simdV1.rentLamports + simdV1.protocolFees + simdV1.writeTxs * TX_FEE, 93_812_520);
+
+  // Repeat save with all accounts already initialized pays 0 rent and exact 5,035,000 lamports on-chain.
+  const initialized = [
+    dbRoot,
+    { owner: iq.contract.PROGRAM_ID, data: Buffer.alloc(2803), lamports: 15_000_000 },
+    { owner: iq.contract.PROGRAM_ID, data: Buffer.alloc(2803), lamports: 15_000_000 },
+    { owner: iq.contract.PROGRAM_ID, data: Buffer.alloc(1146), lamports: 7_000_000 },
+    { owner: iq.contract.PROGRAM_ID, data: Buffer.alloc(4215), lamports: 23_000_000 },
+    { owner: iq.contract.PROGRAM_ID, data: Buffer.alloc(4213), lamports: 23_000_000 },
+  ];
+  const repeatV1 = await estimateSaveCost({
+    connection: mockConnection({
+      endpoint: "http://127.0.0.1/unit-simd-v1",
+      lamportsPerByte: 5_080,
+      v1Active: true,
+      accounts: initialized,
+    }),
+    burner,
+    repoName: "nubbies-arcade-saves",
+    blobBytes: 13_068,
+    treeBytes: 256,
+    hasRepo: true,
+  });
+  assert.equal(repeatV1.rentLamports, 0);
+  assert.equal(repeatV1.needRepoSetup, false);
+  assert.equal(repeatV1.protocolFees + repeatV1.writeTxs * TX_FEE, 5_035_000);
+
+  // Legacy profile (txv1 inactive) uses 850-byte chunks (16 chunks -> session fee + live session rent).
+  const repeatLegacy = await estimateSaveCost({
+    connection: mockConnection({
+      endpoint: "http://127.0.0.1/unit-legacy-inactive",
+      lamportsPerByte: 5_080,
+      v1Active: false,
+      accounts: initialized,
+    }),
+    burner,
+    repoName: "nubbies-arcade-saves",
+    blobBytes: 13_068,
+    treeBytes: 256,
+    hasRepo: true,
+  });
+  assert.equal(repeatLegacy.profile, "legacy");
+  assert.equal(repeatLegacy.blobChunks, 16);
+  assert.equal(repeatLegacy.rentLamports, (94 + 128) * 5_080);
+
+  // Unexpected account owner fails closed.
+  await assert.rejects(
+    estimateSaveCost({
+      connection: mockConnection({
+        endpoint: "http://127.0.0.1/unit-simd-v1",
+        lamportsPerByte: 5_080,
+        v1Active: true,
+        accounts: [{ owner: SystemProgram.programId, data: Buffer.alloc(10), lamports: 1000 }, null, null, null, null, null],
+      }),
+      burner,
+      repoName: "nubbies-arcade-saves",
+      blobBytes: 1000,
+    }),
+    /Unexpected IQ account owner/,
+  );
+});
+
+test("sweep-back math leaves 0 lamports and skips dust balances", async () => {
+  assert.equal(sweepableLamports(0), 0);
+  assert.equal(sweepableLamports(TX_FEE), 0);
+  assert.equal(sweepableLamports(TX_FEE + 1), 1);
+  assert.equal(sweepableLamports(2_655_240), 2_650_240);
+
+  const burner = Keypair.generate();
+  const main = Keypair.generate().publicKey;
+  let burnerBal = 2_655_240;
+  let mainReceived = 0;
+  let sentCount = 0;
+  const blockhash = Keypair.generate().publicKey.toBase58();
+  const conn = {
+    async getBalance() { return burnerBal; },
+    async getLatestBlockhash() { return { blockhash, lastValidBlockHeight: 100 }; },
+    async sendRawTransaction(raw) {
+      sentCount++;
+      const tx = Transaction.from(raw);
+      assert.ok(tx.verifySignatures());
+      assert.equal(tx.feePayer.toBase58(), burner.publicKey.toBase58());
+      // SystemProgram.transfer instruction data: 4-byte index (2) + u64 lamports LE
+      const ix = tx.instructions[0];
+      const lamports = Number(ix.data.readBigUInt64LE(4));
+      mainReceived += lamports;
+      burnerBal -= lamports + TX_FEE;
+      return "sweep-sig-1";
+    },
+    async confirmTransaction() { return { value: { err: null } }; },
+  };
+
+  const swept = await sweepBurner(conn, burner, main);
+  assert.equal(swept, 2_650_240);
+  assert.equal(mainReceived, 2_650_240);
+  assert.equal(burnerBal, 0);
+  assert.equal(sentCount, 1);
+
+  // Second sweep at 0 balance submits 0 transactions.
+  assert.equal(await sweepBurner(conn, burner, main), 0);
+  assert.equal(sentCount, 1);
+});
+
+test("topUpBurner skips when funded, preserves Solflare ComputeBudget guards, and submits 0 txs on cancel", async () => {
+  const main = Keypair.generate();
+  const burner = Keypair.generate();
+  const blockhash = Keypair.generate().publicKey.toBase58();
+  const balances = new Map([
+    [main.publicKey.toBase58(), 500_000_000],
+    [burner.publicKey.toBase58(), 10_000_000],
+  ]);
+  let sent = 0;
+  const conn = {
+    async getBalance(pk) { return balances.get(pk.toBase58()) ?? 0; },
+    async getMinimumBalanceForRentExemption() { return 650_240; },
+    async getLatestBlockhash() { return { blockhash, lastValidBlockHeight: 500 }; },
+    async sendRawTransaction(raw) {
+      sent++;
+      const tx = Transaction.from(raw);
+      assert.ok(tx.verifySignatures());
+      const transferIx = tx.instructions.find(ix => ix.programId.equals(SystemProgram.programId));
+      const lamports = Number(transferIx.data.readBigUInt64LE(4));
+      balances.set(main.publicKey.toBase58(), balances.get(main.publicKey.toBase58()) - lamports - TX_FEE);
+      balances.set(burner.publicKey.toBase58(), balances.get(burner.publicKey.toBase58()) + lamports);
+      return "fund-sig-" + sent;
+    },
+    async confirmTransaction() { return { value: { err: null } }; },
+  };
+
+  // Already funded -> 0 popups, 0 txs.
+  let prompts = 0;
+  const noPromptWallet = batchWallet({
+    publicKey: main.publicKey,
+    async signTransaction() { prompts++; throw Error("should not prompt"); },
+    async signAllTransactions() { prompts++; throw Error("should not prompt"); },
+  });
+  const skipped = await topUpBurner(conn, noPromptWallet, burner.publicKey, 8_000_000, 650_240);
+  assert.equal(skipped.funded, 0);
+  assert.equal(prompts, 0);
+  assert.equal(sent, 0);
+
+  // Declining funding popup -> 0 txs submitted, no retries.
+  balances.set(burner.publicKey.toBase58(), 0);
+  let cancelPrompts = 0;
+  const decliningWallet = batchWallet({
+    publicKey: main.publicKey,
+    async signTransaction() {
+      cancelPrompts++;
+      throw Object.assign(Error("User rejected the request."), { code: 4001 });
+    },
+    async signAllTransactions() { assert.fail("unexpected batch"); },
+  });
+  await assert.rejects(
+    topUpBurner(conn, decliningWallet, burner.publicKey, 7_690_240, 650_240),
+    /rejected/i,
+  );
+  assert.equal(cancelPrompts, 1);
+  assert.equal(sent, 0);
+
+  // Solflare-style ComputeBudget injection passes batchWallet guard and sends exact shortfall.
+  let solflarePrompts = 0;
+  const solflareWallet = batchWallet({
+    publicKey: main.publicKey,
+    async signTransaction(tx) {
+      solflarePrompts++;
+      tx.add(
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }),
+        ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 100_000 }),
+      );
+      tx.partialSign(main);
+      return tx;
+    },
+    async signAllTransactions() { assert.fail("unexpected batch"); },
+  });
+  const funded = await topUpBurner(conn, solflareWallet, burner.publicKey, 7_690_240, 650_240);
+  assert.equal(solflarePrompts, 1);
+  assert.equal(sent, 1);
+  assert.equal(funded.funded, 7_690_240);
+  assert.equal(balances.get(burner.publicKey.toBase58()), 7_690_240);
+
+  // Insufficient main wallet SOL fails before prompting wallet.
+  balances.set(main.publicKey.toBase58(), 1_000_000);
+  balances.set(burner.publicKey.toBase58(), 0);
+  await assert.rejects(
+    topUpBurner(conn, noPromptWallet, burner.publicKey, 7_690_240, 650_240),
+    /Insufficient SOL/,
+  );
+  assert.equal(prompts, 0);
+});
