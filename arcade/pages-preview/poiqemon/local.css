@@ -538,7 +538,8 @@ body:not(.holder-view) .page-stack {
   height:100%;
   padding:4px;
   line-height:1.2;
-  overflow-wrap:anywhere;
+  letter-spacing:0.3px;
+  overflow-wrap:break-word;
   text-align:center;
 }
 
@@ -624,3 +625,6 @@ body:not(.holder-view) .page-stack {
 
 .arcade-layout .cart-id { font: 700 9px/1.1 system-ui,sans-serif; letter-spacing: .02em; color: #f3efe1; }
 .arcade-layout .free-solo { color: #fcf0b0; }
+@media (max-width: 760px) {
+  .arcade-layout .cart { width: 104px; height: 120px; }
+}

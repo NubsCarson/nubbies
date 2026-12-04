@@ -1,4 +1,4 @@
-import {config,connectPlayer,randomSecret,readCartridge,readSignal,writeSignal,announceAnswer,findAnswer} from "./chain.js?v=holders-1";
+import {config,connectPlayer,randomSecret,readCartridge,readSignal,writeSignal,announceAnswer,findAnswer} from "./chain.js";
 import {openMultiplayerMode} from "./multiplayer-mode.js";
 import {openMatchAudio} from "./match-audio.js";
 import {bindArcadeControls} from "./controls.js";

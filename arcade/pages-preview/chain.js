@@ -5,7 +5,7 @@ import {decodeCartridge} from "./cartridge.js";
 import {coreProgramId,isValidSignalMessage,replyRoot,replyTable,signaturePattern} from "./protocol.js";
 import {discoverReply} from "./replies.js";
 
-export const config=await fetch(new URL("./config.json?v=holders-1",import.meta.url)).then(r=>r.json());
+export const config=await fetch(new URL("./config.json",import.meta.url),{cache:"no-cache"}).then(r=>r.json());
 const rpcUrl=new URL(config.rpc);
 const local=rpcUrl.hostname==="127.0.0.1"&&location.hostname==="127.0.0.1";
 if(!local&&(rpcUrl.protocol!=="https:"||new URL(config.gateway).protocol!=="https:")) {

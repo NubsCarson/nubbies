@@ -472,3 +472,223 @@ test("isValidSignalMessage and isConfiguredLinkGame validate default and configu
     false,
   );
 });
+
+async function stagedSha12(dir, relPath) {
+  const bytes = await readFile(join(dir, relPath));
+  return createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+}
+
+function extractQueryHash(text, literalPath) {
+  const escaped = literalPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matches = [...text.matchAll(new RegExp(`["']${escaped}\\?v=([a-f0-9]{12})["']`, "g"))];
+  assert.equal(matches.length, 1, `Expected exactly one versioned reference to ${literalPath}, found ${matches.length}`);
+  return matches[0][1];
+}
+
+test("stage-public.mjs stamps topological ?v=<sha12> across all JS/CSS/config.json refs and preserves ES module singletons", async () => {
+  const { temp, mirror } = await createIsolatedArcadeMirror();
+  try {
+    const stageScript = join(mirror, "pages-src", "stage-public.mjs");
+    const cfgPath = join(temp, "versioned-config.json");
+    const cfg = makeBaseConfig({
+      "quest-brotli": {
+        filename: "quest-brotli.gb",
+        signature: validSignature,
+        sha256: "9".repeat(64),
+        compression: "brotli",
+        size: 32768,
+        title: "Quest Brotli",
+      },
+    });
+    await writeFile(cfgPath, JSON.stringify(cfg));
+
+    const artDir = join(temp, "artwork");
+    await mkdir(artDir);
+    for (const { image } of Object.values(assets)) {
+      await writeFile(join(artDir, image + ".png"), validPng160x144);
+    }
+
+    const out = join(temp, "staged-v1");
+    execFileSync(process.execPath, [stageScript, cfgPath, out, artDir], { stdio: "pipe" });
+
+    // 1. Zero ?v=holders-1 anywhere in staged output (.js or .html)
+    const stagedFiles = await readdir(out, { recursive: true });
+    for (const rel of stagedFiles) {
+      if (!rel.endsWith(".js") && !rel.endsWith(".html")) continue;
+      const body = await readFile(join(out, rel), "utf8");
+      assert.equal(body.includes("?v=holders-1"), false, `Stale ?v=holders-1 found in ${rel}`);
+    }
+
+    // 2. Verify every stylesheet and script tag in index.html has exact ?v=<sha12>, while imgs & favicon stay unversioned
+    const html = await readFile(join(out, "index.html"), "utf8");
+    const expectedHtmlRefs = [
+      ["assets/style.css", "assets/style.css"],
+      ["poiqemon/local.css", "poiqemon/local.css"],
+      ["assets/interface-audio.css", "assets/interface-audio.css"],
+      ["assets/portal-footer.css", "assets/portal-footer.css"],
+      ["assets/portal-header.css", "assets/portal-header.css"],
+      ["./match.css", "match.css"],
+      ["assets/portal-theme.css", "assets/portal-theme.css"],
+      ["assets/portal-header.js", "assets/portal-header.js"],
+      ["assets/portal-footer.js", "assets/portal-footer.js"],
+      ["./match.js", "match.js"],
+      ["binjgb.js", "binjgb.js"],
+      ["poiqemon/player.js", "poiqemon/player.js"],
+      ["poiqemon/app.js", "poiqemon/app.js"],
+      ["poiqemon/cart.js", "poiqemon/cart.js"],
+      ["assets/interface-audio.js", "assets/interface-audio.js"],
+    ];
+    for (const [spec, target] of expectedHtmlRefs) {
+      assert.equal(extractQueryHash(html, spec), await stagedSha12(out, target), `index.html hash mismatch for ${spec}`);
+    }
+    assert.equal(html.includes('href="assets/favicon.webp"'), true);
+    for (const { image } of Object.values(assets)) {
+      assert.equal(html.includes(`src="assets/${image}.png"`), true, `cartridge img must stay unversioned: ${image}`);
+    }
+
+    // 3. Verify chain.js config.json fetch has ?v=<sha12> and cache: "no-cache"
+    const chainJs = await readFile(join(out, "chain.js"), "utf8");
+    const configHash = await stagedSha12(out, "config.json");
+    assert.equal(extractQueryHash(chainJs, "./config.json"), configHash);
+    assert.match(chainJs, /fetch\(new URL\("\.\/config\.json\?v=[a-f0-9]{12}",import\.meta\.url\),\{cache:"no-cache"\}\)/);
+
+    // 4. Verify brotli_wasm.js is versioned when staged, and link-worker-CsCon2PA.js stays untouched
+    const cartridgeJs = await readFile(join(out, "cartridge.js"), "utf8");
+    assert.equal(extractQueryHash(cartridgeJs, "./brotli/brotli_wasm.js"), await stagedSha12(out, "brotli/brotli_wasm.js"));
+    const matchJs = await readFile(join(out, "match.js"), "utf8");
+    assert.equal(matchJs.includes('new URL("./link-worker-CsCon2PA.js",import.meta.url)'), true);
+
+    // 5. Verify Tier 5 dependency: poiqemon/app.js gets finalized post-rewrite hash of poiqemon/chain-save.js
+    const appJs = await readFile(join(out, "poiqemon/app.js"), "utf8");
+    assert.equal(extractQueryHash(appJs, "./chain-save.js"), await stagedSha12(out, "poiqemon/chain-save.js"));
+
+    // 6. ES module singleton identity check across all importers of shared modules
+    const chainSaveJs = await readFile(join(out, "poiqemon/chain-save.js"), "utf8");
+    const playerJs = await readFile(join(out, "poiqemon/player.js"), "utf8");
+    const cartJs = await readFile(join(out, "poiqemon/cart.js"), "utf8");
+    const repliesJs = await readFile(join(out, "replies.js"), "utf8");
+    const connSettingsJs = await readFile(join(out, "connection-settings.js"), "utf8");
+    const mpModeJs = await readFile(join(out, "multiplayer-mode.js"), "utf8");
+
+    const chainHash = await stagedSha12(out, "chain.js");
+    assert.equal(extractQueryHash(matchJs, "./chain.js"), chainHash);
+    assert.equal(extractQueryHash(chainSaveJs, "../chain.js"), chainHash);
+    assert.equal(extractQueryHash(playerJs, "../chain.js"), chainHash);
+
+    const cartridgeHash = await stagedSha12(out, "cartridge.js");
+    assert.equal(extractQueryHash(chainJs, "./cartridge.js"), cartridgeHash);
+    assert.equal(extractQueryHash(matchJs, "./cartridge.js"), cartridgeHash);
+    assert.equal(extractQueryHash(chainSaveJs, "../cartridge.js"), cartridgeHash);
+    assert.equal(extractQueryHash(playerJs, "../cartridge.js"), cartridgeHash);
+
+    const protocolHash = await stagedSha12(out, "protocol.js");
+    assert.equal(extractQueryHash(cartridgeJs, "./protocol.js"), protocolHash);
+    assert.equal(extractQueryHash(repliesJs, "./protocol.js"), protocolHash);
+    assert.equal(extractQueryHash(chainJs, "./protocol.js"), protocolHash);
+    assert.equal(extractQueryHash(matchJs, "./protocol.js"), protocolHash);
+
+    const gatewayHash = await stagedSha12(out, "gateway.js");
+    assert.equal(extractQueryHash(connSettingsJs, "./gateway.js"), gatewayHash);
+    assert.equal(extractQueryHash(chainJs, "./gateway.js"), gatewayHash);
+    assert.equal(extractQueryHash(chainSaveJs, "../gateway.js"), gatewayHash);
+
+    const sdkHash = await stagedSha12(out, "chain-sdk.js");
+    assert.equal(extractQueryHash(chainJs, "./chain-sdk.js"), sdkHash);
+    assert.equal(extractQueryHash(chainSaveJs, "../chain-sdk.js"), sdkHash);
+
+    const libraryHash = await stagedSha12(out, "poiqemon/library.js");
+    assert.equal(extractQueryHash(cartJs, "./library.js"), libraryHash);
+    assert.equal(extractQueryHash(playerJs, "./library.js"), libraryHash);
+
+    const controlsHash = await stagedSha12(out, "controls.js");
+    assert.equal(extractQueryHash(mpModeJs, "./controls.js"), controlsHash);
+    assert.equal(extractQueryHash(matchJs, "./controls.js"), controlsHash);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("stage-public.mjs cascades 1-byte config.json change through chain.js, dependents, and index.html", async () => {
+  const { temp, mirror } = await createIsolatedArcadeMirror();
+  try {
+    const stageScript = join(mirror, "pages-src", "stage-public.mjs");
+    const cfgA = makeBaseConfig();
+    const cfgB = structuredClone(cfgA);
+    // Mutate a single hex character (1 byte) in config.json
+    cfgB.cartridges.marioland.sha256 = "a".repeat(63) + "b";
+
+    const cfgPathA = join(temp, "config-a.json");
+    const cfgPathB = join(temp, "config-b.json");
+    await writeFile(cfgPathA, JSON.stringify(cfgA));
+    await writeFile(cfgPathB, JSON.stringify(cfgB));
+
+    const outA = join(temp, "out-a");
+    const outB = join(temp, "out-b");
+    execFileSync(process.execPath, [stageScript, cfgPathA, outA], { stdio: "pipe" });
+    execFileSync(process.execPath, [stageScript, cfgPathB, outB], { stdio: "pipe" });
+
+    // Cascade targets must all change hashes
+    for (const rel of ["config.json", "chain.js", "match.js", "poiqemon/chain-save.js", "poiqemon/player.js", "poiqemon/app.js"]) {
+      const hA = await stagedSha12(outA, rel);
+      const hB = await stagedSha12(outB, rel);
+      assert.notEqual(hA, hB, `Expected 1-byte config.json change to cascade hash of ${rel}`);
+    }
+
+    const htmlA = await readFile(join(outA, "index.html"), "utf8");
+    const htmlB = await readFile(join(outB, "index.html"), "utf8");
+    assert.notEqual(extractQueryHash(htmlA, "./match.js"), extractQueryHash(htmlB, "./match.js"));
+    assert.notEqual(extractQueryHash(htmlA, "poiqemon/player.js"), extractQueryHash(htmlB, "poiqemon/player.js"));
+    assert.notEqual(extractQueryHash(htmlA, "poiqemon/app.js"), extractQueryHash(htmlB, "poiqemon/app.js"));
+    assert.equal(extractQueryHash(htmlB, "./match.js"), await stagedSha12(outB, "match.js"));
+    assert.equal(extractQueryHash(htmlB, "poiqemon/player.js"), await stagedSha12(outB, "poiqemon/player.js"));
+    assert.equal(extractQueryHash(htmlB, "poiqemon/app.js"), await stagedSha12(outB, "poiqemon/app.js"));
+
+    // Unrelated leaves and modules must keep identical hashes
+    for (const unchanged of ["protocol.js", "gateway.js", "cartridge.js", "poiqemon/cart.js", "poiqemon/local.css"]) {
+      assert.equal(await stagedSha12(outA, unchanged), await stagedSha12(outB, unchanged), `Unrelated file hash should stay stable: ${unchanged}`);
+    }
+    assert.equal(extractQueryHash(htmlA, "poiqemon/local.css"), extractQueryHash(htmlB, "poiqemon/local.css"));
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("stage-public.mjs rejects unversioned local references and stale ?v=holders-1 in staged files", async () => {
+  const { temp, mirror } = await createIsolatedArcadeMirror();
+  try {
+    const stageScript = join(mirror, "pages-src", "stage-public.mjs");
+    const cfgPath = join(temp, "cfg.json");
+    await writeFile(cfgPath, JSON.stringify(makeBaseConfig()));
+
+    // 1. Inject an unversioned local import into a leaf file not in topologicalRewriteOrder -> must throw
+    const protocolPath = join(mirror, "pages-preview", "protocol.js");
+    const origProtocol = await readFile(protocolPath, "utf8");
+    await writeFile(protocolPath, origProtocol + '\nimport "./gateway.js";\n');
+    const badOut1 = join(temp, "out-unversioned");
+    assert.throws(
+      () => execFileSync(process.execPath, [stageScript, cfgPath, badOut1], { stdio: "pipe" }),
+      /Unversioned or mismatched asset reference/,
+    );
+
+    // 2. Inject stale ?v=holders-1 into a leaf file -> must throw
+    await writeFile(protocolPath, origProtocol + '\nconst stale = "./chain.js?v=holders-1";\n');
+    const badOut2 = join(temp, "out-stale");
+    assert.throws(
+      () => execFileSync(process.execPath, [stageScript, cfgPath, badOut2], { stdio: "pipe" }),
+      /Stale \?v=holders-1/,
+    );
+
+    // 3. Restore protocol.js and verify pre-existing ?v=old query on rewritten files is cleanly replaced
+    await writeFile(protocolPath, origProtocol);
+    const matchPath = join(mirror, "pages-preview", "match.js");
+    const origMatch = await readFile(matchPath, "utf8");
+    await writeFile(matchPath, origMatch.replace('from "./chain.js";', 'from "./chain.js?v=legacy-99";'));
+    const cleanOut = join(temp, "out-stripped");
+    execFileSync(process.execPath, [stageScript, cfgPath, cleanOut], { stdio: "pipe" });
+    const stagedMatch = await readFile(join(cleanOut, "match.js"), "utf8");
+    assert.equal(stagedMatch.includes("legacy-99"), false);
+    assert.equal(extractQueryHash(stagedMatch, "./chain.js"), await stagedSha12(cleanOut, "chain.js"));
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});

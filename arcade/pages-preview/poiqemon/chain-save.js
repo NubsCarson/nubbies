@@ -12,7 +12,7 @@ import {
   sweepBurner,
   topUpBurner,
 } from "../chain-sdk.js";
-import { connectWallet, connection } from "../chain.js?v=holders-1";
+import { connectWallet, connection } from "../chain.js";
 import { resolveSaveSlot } from "../cartridge.js";
 import { gatewayEndpoints } from "../gateway.js";
 

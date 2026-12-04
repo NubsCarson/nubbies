@@ -214,7 +214,7 @@ window.GB = {
     ]);
     let configured = null;
     if (cartId !== "marioland-rev1" && !Object.hasOwn(guestCarts, cartId)) {
-      const cartridges = window.arcadeConfig?.cartridges ?? (await import("../chain.js?v=holders-1")).config?.cartridges;
+      const cartridges = window.arcadeConfig?.cartridges ?? (await import("../chain.js")).config?.cartridges;
       const entry = cartridges && Object.hasOwn(cartridges, cartId) ? cartridges[cartId] : null;
       if (!entry || ["marioland", "pacman", "deluxe"].includes(cartId) || entry.mode === "link") {
         throw Error("Unknown cartridge.");
