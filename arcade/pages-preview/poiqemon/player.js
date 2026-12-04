@@ -113,11 +113,10 @@ class VM {
     this.paused = !this.paused;
   }
 
-  // On-chain save build: we don't persist anywhere on the device.
-  // Just flip a global dirty flag that the Save Center UI watches.
-  // The bytes stay inside the emulator until the user hits SAVE TO CHAIN.
+  // Mark cartridge SRAM dirty for Save Center and mirror portable battery SRAM locally.
   updateExtRam() {
     window._gbExtRamDirty = true;
+    persistActiveSram();
   }
 };
 
@@ -127,6 +126,23 @@ let _romBuffer = null;
 let _binjgbModule = null;
 let _currentCartId = null;
 let _currentCartMeta = null;
+let _sramStore = null;
+
+function persistActiveSram({ force = false } = {}) {
+  if (!_sramStore || !emulator || !_currentCartId || !_currentCartMeta?.hasBatterySram) {
+    return false;
+  }
+  const sha256 = _currentCartMeta.sha256;
+  if (!sha256) return false;
+  const ram = emulator.getExtRam();
+  if (!ram || !ram.length) return false;
+  if (!force && !_sramStore.hasMeaningfulSram(ram)) return false;
+  return _sramStore.saveMirroredLocalSram(_currentCartId, sha256, ram, window.arcadeConfig?.cartridges);
+}
+
+window.addEventListener("pagehide", () => {
+  persistActiveSram();
+});
 
 (async function ready() {
   _binjgbModule = await binjgbPromise;
@@ -203,15 +219,32 @@ window.GB = {
   currentCart() { return _currentCartId; },
   // Current cart metadata and resolved Save Center slot, or null if none inserted.
   cartMeta() { return _currentCartMeta; },
-  // Insert a cartridge: load ROM + start fresh (no prior save).
+  // Current cart 64-hex SHA-256 hash, or null if none inserted.
+  cartSha256() { return _currentCartMeta?.sha256 ?? null; },
+  // Persist active battery-backed SRAM to portable browser storage for solo/2P continuity.
+  persistActiveSram() { return persistActiveSram(); },
+  // Reload portable browser battery SRAM into the active solo cartridge if present.
+  async loadLocalSram() {
+    if (!_sramStore || !_romBuffer || !_currentCartId || !_currentCartMeta?.hasBatterySram) {
+      return false;
+    }
+    const sha256 = _currentCartMeta.sha256;
+    if (!sha256) return false;
+    const saved = _sramStore.loadMirroredLocalSram(_currentCartId, sha256, window.arcadeConfig?.cartridges);
+    if (!saved || !_sramStore.hasMeaningfulSram(saved)) return false;
+    return startCartridge(_romBuffer, saved);
+  },
+  // Insert a cartridge: load ROM + any saved portable battery SRAM.
   // We tear down any previous instance and rebuild the WASM module to
   // guarantee a clean slate (binjgb's internal state doesn't fully reset
   // between two Emulator instances in the same module).
   async insertCart(cartId, localFile) {
-    const [{guestCarts}, {formatCartridgeTitle, parseGbHeader, resolveSaveSlot}] = await Promise.all([
+    const [{guestCarts}, {formatCartridgeTitle, parseGbHeader, resolveSaveSlot}, sramStore] = await Promise.all([
       import("./library.js"),
       import("../cartridge.js"),
+      import("../sram-store.js"),
     ]);
+    _sramStore = sramStore;
     let configured = null;
     if (cartId !== "marioland-rev1" && !Object.hasOwn(guestCarts, cartId)) {
       const cartridges = window.arcadeConfig?.cartridges ?? (await import("../chain.js")).config?.cartridges;
@@ -245,8 +278,16 @@ window.GB = {
     if (configured && !header.checksumValid) {
       throw Error("This is not a valid Game Boy cartridge.");
     }
+    persistActiveSram();
+    let initialExtRam = null;
+    if (header.hasBatterySram) {
+      const saved = sramStore.loadMirroredLocalSram(cartId, hash, window.arcadeConfig?.cartridges);
+      if (saved && sramStore.hasMeaningfulSram(saved)) {
+        initialExtRam = saved;
+      }
+    }
     referenceStates.clear();
-    if (!await startCartridge(romBuffer, null)) throw new Error("Cartridge changed before it could start.");
+    if (!await startCartridge(romBuffer, initialExtRam)) throw new Error("Cartridge changed before it could start.");
     const extRamBytes = emulator?.getExtRam()?.length ?? 0;
     const saveMode = configured?.saveMode ?? "auto";
     const slot = resolveSaveSlot(cartId, {
@@ -270,14 +311,16 @@ window.GB = {
       sha256: hash,
       cartType: header.cartType,
       hasBattery: header.hasBattery,
+      hasBatterySram: header.hasBatterySram,
       sramBytes: extRamBytes,
       saveMode,
       slot,
       configured: Boolean(configured),
     };
   },
-  // Eject current cart (stops emulator, clears state).
+  // Eject current cart (persists active battery SRAM, stops emulator, clears state).
   ejectCart() {
+    persistActiveSram();
     bootVersion++;
     referenceStates.clear();
     Emulator.stop();
@@ -293,16 +336,30 @@ window.GB = {
   // FULL module rebuild (new Binjgb() + new canvas) because binjgb's
   // internal static state (audio/video/rewind buffers, CPU regs) isn't
   // guaranteed to fully reset across two Emulator instances in the same
-  // WASM module — we've seen the second boot stall on a blank frame.
+  // WASM module.
   async loadSave(bytes) {
     if (!_romBuffer) return false;
     const extRam = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-
-    return startCartridge(_romBuffer, extRam);
+    const loaded = await startCartridge(_romBuffer, extRam);
+    if (loaded && _sramStore && _currentCartId && _currentCartMeta?.hasBatterySram && _currentCartMeta.sha256) {
+      if (_sramStore.hasMeaningfulSram(extRam)) {
+        _sramStore.saveMirroredLocalSram(_currentCartId, _currentCartMeta.sha256, extRam, window.arcadeConfig?.cartridges);
+      }
+    }
+    return loaded;
   },
   // Restart the currently inserted cartridge from power-on.
   async reset() {
-    if (_romBuffer) await startCartridge(_romBuffer, null);
+    if (!_romBuffer) return;
+    let keepExtRam = null;
+    if (_currentCartMeta?.hasBatterySram && emulator) {
+      persistActiveSram();
+      const ram = emulator.getExtRam();
+      if (ram?.length && _sramStore?.hasMeaningfulSram(ram)) {
+        keepExtRam = ram;
+      }
+    }
+    await startCartridge(_romBuffer, keepExtRam);
   },
 };
 
@@ -438,7 +495,9 @@ class Emulator {
     try { bytes = JSON.parse(saved); } catch { return false; }
     if (!Array.isArray(bytes) || bytes.length !== limit ||
         bytes.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false;
-    return this.restoreState(Uint8Array.from(bytes));
+    const restored = this.restoreState(Uint8Array.from(bytes));
+    if (restored) persistActiveSram();
+    return restored;
   }
 
   restoreState(bytes) {
@@ -465,6 +524,7 @@ class Emulator {
 
   saveState() {
     localStorage.setItem("poiqemon:" + _currentCartId + ":state", JSON.stringify(Array.from(this.snapshot())));
+    persistActiveSram();
   }
 
   get isPaused() {

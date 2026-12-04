@@ -8,7 +8,7 @@ const requiredFiles=[
   "assets/interface-audio.js","assets/interface-audio.css","assets/portal-theme.css","assets/portal-footer.js","assets/portal-footer.css","assets/portal-header.js","assets/portal-header.css","assets/portal-badge.webp","assets/favicon.webp","assets/iq_logo.svg","assets/dmg-face.webp","assets/skybg.webp","assets/style.css",
   "poiqemon/chain-save.js","poiqemon/library.js","binjgb.js","binjgb.wasm","cartridge.js","chain-sdk.js","chain.js","connection-settings.js","controls.js","gateway.js","gb_core-CDWzQp4a.js",
   "gb_core_bg-C_KBr6uC.wasm","iqpages.json","link-worker-CsCon2PA.js","match-audio.js",
-  "match.css","match.js","multiplayer-mode.js","protocol.js","replies.js","poiqemon/app.js","poiqemon/cart.js",
+  "match.css","match.js","multiplayer-mode.js","protocol.js","replies.js","sram-store.js","poiqemon/app.js","poiqemon/cart.js",
   "poiqemon/local.css","poiqemon/player.js",
 ];
 const [inputPath,outputPath,artworkDirectory,...extra]=process.argv.slice(2);
@@ -86,6 +86,7 @@ const topologicalRewriteOrder=[
   "connection-settings.js",
   "replies.js",
   "multiplayer-mode.js",
+  "sram-store.js",
   // Tier 3: depends on leaves and Tier 2
   "chain.js",
   // Tier 4: depends on leaves, Tier 2, and Tier 3

@@ -15,6 +15,7 @@ import {
 import { connectWallet, connection } from "../chain.js";
 import { resolveSaveSlot } from "../cartridge.js";
 import { gatewayEndpoints } from "../gateway.js";
+import { hasMeaningfulSram, saveMirroredLocalSram } from "../sram-store.js";
 
 // A binjgb snapshot includes CPU and RAM state. Zo's .sav files contain
 // cartridge SRAM and use a different format; keep those slots separate.
@@ -107,10 +108,22 @@ async function gzipBase64(payload) {
   return btoa(binary);
 }
 
+function mirrorLocalSram(ram) {
+  const cart = window.GB?.currentCart?.();
+  const sha256 = window.GB?.cartSha256?.() ?? window.GB?.cartMeta?.()?.sha256 ?? window.arcadeConfig?.cartridges?.[cart]?.sha256;
+  if (!cart || !sha256 || !(ram instanceof Uint8Array) || !hasMeaningfulSram(ram)) return;
+  try {
+    saveMirroredLocalSram(cart, sha256, ram, window.arcadeConfig?.cartridges);
+  } catch {
+    // Ignore local storage errors during on-chain save/load mirroring.
+  }
+}
+
 async function compressedState(game, slot) {
   if (slot.kind === "sram") {
     const ram = game.getExtRam();
     if (!ram?.length) throw Error("This cartridge has no battery-backed save.");
+    mirrorLocalSram(ram);
     return gzipBase64(ram);
   }
   const state = game.snapshot(), base = await window.GB.saveReference();
@@ -231,6 +244,7 @@ export async function loadFromChain(game, wallet, report) {
   if (window.getEmulator() !== game || window.arcadeMatch || saveSlot(game).path !== slotPath || offset !== payload.length) throw Error("The cartridge or save data changed.");
   if (!isDelta) {
     if (!await window.GB.loadSave(payload)) throw Error("Could not restore cartridge RAM.");
+    mirrorLocalSram(payload);
     return "In-game save restored from Solana.";
   }
   const base = await window.GB.saveReference();

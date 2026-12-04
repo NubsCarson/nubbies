@@ -199,15 +199,22 @@ saveButton.addEventListener("click", () => {
     const game = window.getEmulator();
     if (!game) throw new Error("Cartridge is still loading");
     game.saveState();
+    window.GB?.persistActiveSram?.();
     saveStatus.textContent = "Game saved in this browser.";
   } catch {
     saveStatus.textContent = "Could not save the game.";
   }
 });
 
-loadButton.addEventListener("click", () => {
+loadButton.addEventListener("click", async () => {
   try {
-    const loaded = window.getEmulator()?.loadState();
+    const game = window.getEmulator();
+    let loaded = Boolean(game?.loadState());
+    if (loaded) {
+      window.GB?.persistActiveSram?.();
+    } else if (window.GB?.loadLocalSram) {
+      loaded = await window.GB.loadLocalSram();
+    }
     saveStatus.textContent = loaded ? "Saved game loaded." : "No compatible save found.";
   } catch {
     saveStatus.textContent = "Could not load the saved game.";

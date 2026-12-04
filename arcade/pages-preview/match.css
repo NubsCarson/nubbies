@@ -2,6 +2,7 @@
 #link-dialog::backdrop, #gateway-settings::backdrop { background:#171713b0; }
 #link-dialog [hidden] { display:none; }
 #link-dialog p { font-size:.85rem; line-height:1.5; }
+#link-dialog .link-note { margin:6px 0 0; font-size:.76rem; line-height:1.4; opacity:.82; }
 #link-dialog label { display:grid; gap:5px; margin:12px 0 6px; font-size:.8rem; }
 #link-dialog input { min-width:0; width:100%; padding:6px; }
 #link-dialog .chain-btn { min-height:36px; }

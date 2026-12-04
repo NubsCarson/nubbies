@@ -3,7 +3,8 @@ import {openMultiplayerMode} from "./multiplayer-mode.js";
 import {openMatchAudio} from "./match-audio.js";
 import {bindArcadeControls} from "./controls.js";
 import {defaultLinkGames,isConfiguredLinkGame} from "./protocol.js";
-import {formatCartridgeTitle} from "./cartridge.js";
+import {formatCartridgeTitle,parseGbHeader} from "./cartridge.js";
+import {MAX_CHANNEL_MESSAGE_CHARS,createMatchSramController,hasMeaningfulSram} from "./sram-store.js";
 
 window.readArcadeCart=readCartridge;
 window.arcadeConfig=config;
@@ -12,6 +13,8 @@ window.dispatchEvent(new CustomEvent("arcadeconfig",{detail:config}));
 const byId=(id)=>document.getElementById(id);
 const dialog=byId("link-dialog");
 const holderAsset=byId("holder-asset");
+const sramNote=byId("link-sram-note");
+const linkTip=byId("link-tip");
 holderAsset.parentElement.hidden=config.access!=="holders";
 if(config.access==="holders"){
   document.querySelector(".cart-access-note").hidden=false;
@@ -27,6 +30,20 @@ function gameTitle(id){
   if(Object.hasOwn(defaultTitles,id))return defaultTitles[id];
   return formatCartridgeTitle(id,config.cartridges?.[id]);
 }
+function updateLinkNotes(id,hasBatterySram){
+  const isCustomLink=Boolean(id)&&!defaultLinkGames.includes(id);
+  const showSram=Boolean(isCustomLink&&hasBatterySram);
+  if(sramNote){
+    sramNote.textContent=showSram
+      ?"Your browser battery save loads automatically and saves back when the match ends. Use Save Center in solo mode to back up or restore your save on Solana."
+      :"";
+    sramNote.hidden=!showSram;
+  }
+  if(linkTip){
+    linkTip.textContent=isCustomLink?"Confirm link menus one player at a time.":"";
+    linkTip.hidden=!isCustomLink;
+  }
+}
 let game;
 let peer;
 let data;
@@ -36,11 +53,118 @@ let timer;
 let audio;
 let attempt;
 let remoteVideo;
+let matchSram;
+let workerPaused=false;
+let pendingSramExport=null;
+let hostFlushInFlight=null;
+let guestFlushWaiter=null;
+let leavingMatch=false;
 const volumeDial=byId("volume-dial");
 volumeDial.addEventListener("arcadevolume",({detail})=>{
   if(remoteVideo) remoteVideo.volume=detail;
 });
 const viewA = () => document.querySelector("#lcd");
+
+async function sha256Hex(buffer){
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",buffer));
+  return Array.from(digest,byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+function sendToPeer(payload){
+  if(data?.readyState!=="open")return false;
+  try{
+    data.send(payload);
+    return true;
+  }catch{
+    return false;
+  }
+}
+async function waitChannelDrain(channel,maxWaitMs){
+  if(!channel||channel.readyState!=="open"||maxWaitMs<=0)return;
+  const deadline=Date.now()+maxWaitMs;
+  while(channel.readyState==="open"&&channel.bufferedAmount>0&&Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,15));
+  }
+  const remaining=deadline-Date.now();
+  if(channel.readyState==="open"&&remaining>0){
+    await new Promise(resolve=>setTimeout(resolve,remaining));
+  }
+}
+function requestWorkerSram(targetWorker,timeoutMs=500){
+  if(!targetWorker)return Promise.resolve(null);
+  return new Promise(resolve=>{
+    let settled=false;
+    const done=(value)=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(timeoutId);
+      if(pendingSramExport?.resolve===done)pendingSramExport=null;
+      resolve(value);
+    };
+    const timeoutId=setTimeout(()=>done(null),timeoutMs);
+    pendingSramExport={worker:targetWorker,resolve:done};
+    try{
+      targetWorker.postMessage({type:"exportSram"});
+    }catch{
+      done(null);
+    }
+  });
+}
+async function flushHostSram({sendToPeer:deliverToPeer=true,flushWaitMs=0,freezeWorker=false}={}){
+  if(role!=="host"||!matchSram)return {p1Saved:false,p2Sent:false};
+  if(freezeWorker)workerPaused=true;
+  const activeWorker=worker;
+  const activeSram=matchSram;
+  const activeChannel=data;
+  const previous=hostFlushInFlight;
+  const run=(async()=>{
+    if(previous)await previous.catch(()=>{});
+    if(matchSram!==activeSram)return {p1Saved:false,p2Sent:false};
+    const exported=activeWorker&&worker===activeWorker?await requestWorkerSram(activeWorker,500):null;
+    if(matchSram!==activeSram)return {p1Saved:false,p2Sent:false};
+    const result=exported
+      ?await activeSram.handleWorkerSram(exported,{force:true,sendToPeer:deliverToPeer})
+      :await activeSram.flushCached({force:true,sendToPeer:deliverToPeer});
+    if(deliverToPeer&&flushWaitMs>0&&activeChannel&&data===activeChannel&&activeChannel.readyState==="open"){
+      await waitChannelDrain(activeChannel,flushWaitMs);
+    }
+    return result;
+  })();
+  hostFlushInFlight=run.finally(()=>{
+    if(hostFlushInFlight===run)hostFlushInFlight=null;
+  });
+  return run;
+}
+function requestHostSramFlush(timeoutMs=600){
+  if(role!=="guest"||!matchSram||data?.readyState!=="open")return Promise.resolve(false);
+  return new Promise(resolve=>{
+    let settled=false;
+    const done=(ok)=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(timeoutId);
+      if(guestFlushWaiter?.resolve===done)guestFlushWaiter=null;
+      resolve(ok);
+    };
+    const timeoutId=setTimeout(()=>done(false),timeoutMs);
+    guestFlushWaiter={resolve:done};
+    if(!sendToPeer(JSON.stringify({type:"flushSram"}))){
+      done(false);
+    }
+  });
+}
+function handlePeerDrop(targetChannel,targetPeer,message){
+  if(role==="host"&&matchSram&&worker){
+    void flushHostSram({sendToPeer:false,flushWaitMs:0,freezeWorker:true})
+      .catch(()=>{})
+      .finally(()=>{
+        const sameChannel=!targetChannel||data===targetChannel;
+        const samePeer=!targetPeer||peer===targetPeer;
+        if(sameChannel&&samePeer)failLink(message);
+      });
+  }else{
+    failLink(message);
+  }
+}
 
 function opened(title) {
   closeTray();
@@ -71,6 +195,7 @@ function selectGame(id) {
   if(!isConfiguredLinkGame(id,config.cartridges))return;
   game=id;
   opened(gameTitle(id));
+  updateLinkNotes(id,config.cartridges?.[id]?.saveMode==="sram");
   output.textContent=config.access==="open"
     ?"Connect your wallet to create an invite."
     :"Both players need a Nubbie. Connect the wallet that owns yours.";
@@ -86,6 +211,7 @@ const selectedGame=new URLSearchParams(location.search).get("game");
 if(!hash.has("offer")&&isConfiguredLinkGame(selectedGame,config.cartridges))selectGame(selectedGame);
 if(hash.has("offer")){
   opened("Join multiplayer");
+  updateLinkNotes(null,false);
   byId("create-link").hidden=true;
   byId("join-link").hidden=false;
   output.textContent=config.access==="holders"?"Join with the wallet that owns your Nubbie.":"Connect your wallet to open the invite.";
@@ -97,7 +223,7 @@ function makePeer() {
   peer=connection;
   connection.addEventListener("connectionstatechange",()=>{
     if(peer===connection&&connection.connectionState==="failed"){
-      failLink("Connection timed out. Try a new invite.");
+      handlePeerDrop(null,connection,"Connection timed out. Try a new invite.");
     }
   });
   return connection;
@@ -133,31 +259,54 @@ async function completeIce(connection,signal) {
 
 function attachChannel(channel,boot) {
   data=channel;
-  channel.addEventListener("open",()=>{
-    if(data!==channel)return;
+  let openHandled=false;
+  const onOpen=()=>{
+    if(data!==channel||openHandled)return;
+    openHandled=true;
     clearTimeout(timer);
     output.textContent="Both players connected.";
     boot?.();
-  });
+  };
+  channel.addEventListener("open",onOpen);
   channel.addEventListener("close",()=>{
     if(data!==channel)return;
-    failLink(window.arcadeMatch
-      ?"The other player disconnected. Leave the match to make a new invite."
-      :"The connection closed before the game started. Open a new invite to retry.");
+    handlePeerDrop(
+      channel,
+      null,
+      window.arcadeMatch
+        ?"The other player disconnected. Leave the match to make a new invite."
+        :"The connection closed before the game started. Open a new invite to retry."
+    );
   });
   channel.addEventListener("message",({data:message})=>{
-    if(data!==channel||typeof message!=="string"||message.length>200)return;
+    const maxChars=matchSram?MAX_CHANNEL_MESSAGE_CHARS:200;
+    if(data!==channel||typeof message!=="string"||message.length>maxChars)return;
     let event;
     try{event=JSON.parse(message);}catch{return;}
     if(!event||typeof event!=="object")return;
+    if(matchSram&&matchSram.handlePeerEvent(event).handled){
+      return;
+    }
+    if(message.length>200)return;
     if(role==="host"&&window.arcadeMatch&&event.type==="input"&&Number.isInteger(event.buttons)&&event.buttons>=0&&event.buttons<=255){
-      worker?.postMessage({type:"setInput",player:2,buttons:event.buttons});
+      if(!workerPaused)worker?.postMessage({type:"setInput",player:2,buttons:event.buttons});
+    } else if(role==="host"&&window.arcadeMatch&&matchSram&&event.type==="flushSram"){
+      void flushHostSram({sendToPeer:true,flushWaitMs:0,freezeWorker:false})
+        .catch(()=>{})
+        .finally(()=>{
+          if(data===channel&&channel.readyState==="open"){
+            sendToPeer(JSON.stringify({type:"sramFlushed"}));
+          }
+        });
     } else if(role==="guest"&&!window.arcadeMatch&&event.type==="ready"){
       showDisplay();
     } else if(role==="guest"&&event.type==="abort"){
       failLink("Player one’s game could not start. Create a new invite.");
+    } else if(role==="guest"&&matchSram&&event.type==="sramFlushed"){
+      guestFlushWaiter?.resolve(true);
     }
   });
+  if(channel.readyState==="open")onOpen();
 }
 function waiting(message){
   if(data?.readyState==="open")return;
@@ -179,21 +328,24 @@ function showDisplay() {
   byId("leave-match").hidden=false;
 }
 const resetControls=bindArcadeControls(buttons=>{
-  if(role==="host")worker?.postMessage({type:"setInput",player:1,buttons});
-  else if(data?.readyState==="open")data.send(JSON.stringify({type:"input",buttons}));
+  if(role==="host"){
+    if(!workerPaused)worker?.postMessage({type:"setInput",player:1,buttons});
+  } else if(data?.readyState==="open")sendToPeer(JSON.stringify({type:"input",buttons}));
 });
 
 const guestScreen=document.createElement("canvas");
 guestScreen.width=160;
 guestScreen.height=144;
 let captureTrack;
-function bootHost(rom) {
+function bootHost(rom,activeSram) {
+  window.GB?.persistActiveSram?.();
   window.GB.ejectCart();
   viewA().replaceWith(viewA().cloneNode());
   const local=viewA().getContext("2d");
   const remote=guestScreen.getContext("2d");
   const linkedWorker=new Worker(new URL("./link-worker-CsCon2PA.js",import.meta.url),{type:"module"});
   worker=linkedWorker;
+  workerPaused=false;
   const frames=[null,null];
   const {signal}=attempt;
   let loaded=0;
@@ -201,8 +353,44 @@ function bootHost(rom) {
   linkedWorker.onmessage=({data:message})=>{
     if(worker!==linkedWorker)return;
     if(message.type==="ready"){
-      for(const player of [1,2])linkedWorker.postMessage({type:"loadRom",player,data:rom});
+      void (async()=>{
+        try{
+          if(activeSram){
+            const ownSram=activeSram.loadOwnSram();
+            const p1Valid=hasMeaningfulSram(ownSram)?ownSram:null;
+            await activeSram.seedInitialP1(p1Valid);
+            if(signal.aborted||worker!==linkedWorker)return;
+            linkedWorker.postMessage(
+              p1Valid
+                ?{type:"loadRom",player:1,data:rom,sram:p1Valid.slice().buffer}
+                :{type:"loadRom",player:1,data:rom}
+            );
+            output.textContent="Syncing battery saves…";
+            const guestSram=await activeSram.waitForGuestSram(5000,signal);
+            if(signal.aborted||worker!==linkedWorker)return;
+            const p2Valid=hasMeaningfulSram(guestSram)?guestSram:null;
+            await activeSram.seedInitialP2(p2Valid);
+            if(signal.aborted||worker!==linkedWorker)return;
+            linkedWorker.postMessage(
+              p2Valid
+                ?{type:"loadRom",player:2,data:rom,sram:p2Valid.slice().buffer}
+                :{type:"loadRom",player:2,data:rom}
+            );
+          }else{
+            for(const player of [1,2])linkedWorker.postMessage({type:"loadRom",player,data:rom});
+          }
+        }catch(error){
+          if(signal.aborted||worker!==linkedWorker)return;
+          sendToPeer(JSON.stringify({type:"abort"}));
+          failLink(error?.message||"The linked game could not start.");
+        }
+      })();
     } else if(message.type==="romLoaded"){
+      if(message.success===false){
+        sendToPeer(JSON.stringify({type:"abort"}));
+        failLink("The linked game could not start.");
+        return;
+      }
       if(++loaded!==2)return;
       if(defaultLinkGames.includes(game)){
         output.textContent="Opening the two-player mode…";
@@ -210,26 +398,26 @@ function bootHost(rom) {
           game,player,signal,
           frame:()=>frames[player-1],
           press:(button,pressed)=>{
-            if(worker===linkedWorker)linkedWorker.postMessage({type:"setInput",player,buttons:pressed?1<<button:0});
+            if(worker===linkedWorker&&!workerPaused)linkedWorker.postMessage({type:"setInput",player,buttons:pressed?1<<button:0});
           }
         }))).then(()=>{
           if(signal.aborted||worker!==linkedWorker||data?.readyState!=="open")return;
           showDisplay();
-          data.send(JSON.stringify({type:"ready"}));
+          sendToPeer(JSON.stringify({type:"ready"}));
         }).catch(error=>{
           if(signal.aborted||worker!==linkedWorker)return;
-          if(data?.readyState==="open")data.send(JSON.stringify({type:"abort"}));
+          sendToPeer(JSON.stringify({type:"abort"}));
           failLink(error.message);
         });
       }else if(!signal.aborted&&worker===linkedWorker&&data?.readyState==="open"){
         showDisplay();
-        data.send(JSON.stringify({type:"ready"}));
+        sendToPeer(JSON.stringify({type:"ready"}));
       }
       let last=0;
       const tick=(now)=>{
         if(worker!==linkedWorker)return;
         requestAnimationFrame(tick);
-        if(busy||now-last<16)return;
+        if(busy||workerPaused||now-last<16)return;
         last=now;
         busy=true;
         linkedWorker.postMessage({type:"runFrame",count:1});
@@ -244,8 +432,17 @@ function bootHost(rom) {
       remote.putImageData(new ImageData(frames[1],160,144),0,0);
       captureTrack.requestFrame?.();
       message.audio?.forEach((buffer,player)=>audio.samples(player,buffer));
+      if(activeSram&&Array.isArray(message.sram)){
+        void activeSram.handleWorkerSram(message.sram);
+      }
+    } else if(message.type==="sram"){
+      if(pendingSramExport?.worker===linkedWorker){
+        const resolver=pendingSramExport.resolve;
+        pendingSramExport=null;
+        resolver(Array.isArray(message.data)?message.data:[null,null]);
+      }
     } else if(message.type==="error"){
-      if(data?.readyState==="open")data.send(JSON.stringify({type:"abort"}));
+      sendToPeer(JSON.stringify({type:"abort"}));
       failLink("The linked game could not start.");
     }
   };
@@ -253,6 +450,7 @@ function bootHost(rom) {
 
 action("create-link",async()=>{
   if(!game)throw Error("Pick a multiplayer cartridge.");
+  window.GB?.persistActiveSram?.();
   attempt=new AbortController();
   const {signal}=attempt;
   const sessionAudio=await openMatchAudio();
@@ -263,10 +461,26 @@ action("create-link",async()=>{
   output.textContent="Reading the cartridge inscription…";
   const rom=await (await readCartridge(game)).arrayBuffer();
   if(signal.aborted)return;
+  const header=parseGbHeader(new Uint8Array(rom));
+  const romSha256=await sha256Hex(rom);
+  const useBatterySram=!defaultLinkGames.includes(game)&&header.hasBatterySram;
+  updateLinkNotes(game,useBatterySram);
   role="host";
+  workerPaused=false;
+  pendingSramExport=null;
+  hostFlushInFlight=null;
+  guestFlushWaiter=null;
+  matchSram=useBatterySram?createMatchSramController({
+    role:"host",
+    cartId:game,
+    romSha256,
+    cartridges:config.cartridges,
+    sendMessage:sendToPeer,
+  }):null;
+  const activeSram=matchSram;
   const secret=randomSecret();
   const connection=makePeer();
-  attachChannel(connection.createDataChannel("arcade-controls",{ordered:true}),()=>bootHost(rom));
+  attachChannel(connection.createDataChannel("arcade-controls",{ordered:true}),()=>bootHost(rom,activeSram));
   const stream=guestScreen.captureStream(0);
   captureTrack=stream.getVideoTracks()[0];
   stream.addTrack(audio.track);
@@ -293,6 +507,7 @@ action("create-link",async()=>{
   waiting("Connecting both players…");
 });
 action("join-link",async()=>{
+  window.GB?.persistActiveSram?.();
   attempt=new AbortController();
   const {signal}=attempt;
   const signer=await connectPlayer(holderAsset.value.trim());
@@ -306,15 +521,39 @@ action("join-link",async()=>{
   byId("link-title").textContent=gameTitle(game);
   const cartridge=await readCartridge(game);
   if(!cartridge.size)throw Error("Cartridge verification failed.");
+  const rom=await cartridge.arrayBuffer();
   if(signal.aborted)return;
+  const header=parseGbHeader(new Uint8Array(rom));
+  const romSha256=await sha256Hex(rom);
+  const useBatterySram=!defaultLinkGames.includes(game)&&header.hasBatterySram;
+  updateLinkNotes(game,useBatterySram);
   role="guest";
+  workerPaused=false;
+  pendingSramExport=null;
+  hostFlushInFlight=null;
+  guestFlushWaiter=null;
+  matchSram=useBatterySram?createMatchSramController({
+    role:"guest",
+    cartId:game,
+    romSha256,
+    cartridges:config.cartridges,
+    sendMessage:sendToPeer,
+  }):null;
+  const activeSram=matchSram;
   const connection=makePeer();
   connection.ondatachannel=({channel})=>{
-    if(!signal.aborted&&!data&&channel.label==="arcade-controls")attachChannel(channel);
-    else channel.close();
+    if(!signal.aborted&&!data&&channel.label==="arcade-controls"){
+      attachChannel(channel,()=>{
+        if(role==="guest"&&activeSram&&matchSram===activeSram){
+          window.GB?.persistActiveSram?.();
+          activeSram.sendInitialSram();
+        }
+      });
+    } else channel.close();
   };
   connection.ontrack=({track,streams})=>{
     if(signal.aborted||track.kind!=="video")return;
+    window.GB?.persistActiveSram?.();
     window.GB.ejectCart();
     const current=viewA();
     const video=document.createElement("video");
@@ -372,6 +611,22 @@ function failLink(message){
 
 function stopLink(){
   resetControls();
+  if(role==="host"&&matchSram){
+    matchSram.flushCachedSync({sendToPeer:false});
+  }
+  workerPaused=false;
+  if(pendingSramExport){
+    const resolver=pendingSramExport.resolve;
+    pendingSramExport=null;
+    resolver(null);
+  }
+  if(guestFlushWaiter){
+    const resolver=guestFlushWaiter.resolve;
+    guestFlushWaiter=null;
+    resolver(false);
+  }
+  hostFlushInFlight=null;
+  matchSram=null;
   attempt?.abort();
   attempt=null;
   clearTimeout(timer);
@@ -400,13 +655,32 @@ function stopLink(){
   byId("link-value").value="";
 }
 
+window.addEventListener("pagehide",()=>{
+  if(role==="host"&&matchSram){
+    matchSram.flushCachedSync({sendToPeer:true});
+  }
+});
+
 dialog.addEventListener("close",()=>{
   if(!window.arcadeMatch)stopLink();
 });
 
-byId("leave-match").addEventListener("click",()=>{
-  delete window.arcadeMatch;
-  stopLink();
-  history.replaceState(null,"",location.pathname);
-  location.reload();
+byId("leave-match").addEventListener("click",async()=>{
+  if(leavingMatch)return;
+  leavingMatch=true;
+  byId("leave-match").disabled=true;
+  try{
+    if(role==="host"&&matchSram){
+      await flushHostSram({sendToPeer:true,flushWaitMs:150,freezeWorker:true});
+    }else if(role==="guest"&&matchSram&&data?.readyState==="open"){
+      await requestHostSramFlush(600);
+    }
+  }catch{
+    // Best effort: never block leaving a match.
+  }finally{
+    delete window.arcadeMatch;
+    stopLink();
+    history.replaceState(null,"",location.pathname);
+    location.reload();
+  }
 });
