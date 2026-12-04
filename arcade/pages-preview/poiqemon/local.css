@@ -580,12 +580,6 @@ body:not(.holder-view) .page-stack {
   .arcade-layout .arcade-footer button { position: relative; }
   .arcade-layout .arcade-footer button::after { content: ""; position: absolute; inset: -9px 0; }
 }
-.arcade-layout .device:has(#lcd-overlay:not([hidden]):not(:disabled)) #open-cart-tray { position: relative; }
-.arcade-layout .device:has(#lcd-overlay:not([hidden]):not(:disabled)) #open-cart-tray::after {
-  content: ""; pointer-events: none; position: absolute; left: 50%; bottom: calc(100% + 3px);
-  width: 18px; height: 16px; margin-left:-9px; background:#263d23;
-  clip-path:polygon(33% 0,67% 0,67% 38%,100% 38%,100% 56%,83% 56%,83% 69%,67% 69%,67% 83%,55% 83%,55% 100%,45% 100%,45% 83%,33% 83%,33% 69%,17% 69%,17% 56%,0 56%,0 38%,33% 38%);
-}
 
 /* The same stepped cursor marks the next action on the LCD and in the drawer. */
 .arcade-layout #lcd-overlay .lcd-msg-sub:has(.play-with-click)::before,
