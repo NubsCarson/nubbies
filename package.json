@@ -1,0 +1,20 @@
+{
+  "name": "nubbies",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@10.24.0",
+  "devDependencies": {
+    "vibestack": "https://github.com/lalalune/vibestack/releases/download/v0.3.4/vibestack-0.3.4.tgz"
+  },
+  "scripts": {
+    "check": "spec check",
+    "gen": "spec gen",
+    "accept": "spec accept",
+    "new": "spec new",
+    "studio": "spec studio",
+    "postinstall": "vibestack link"
+  }
+}
