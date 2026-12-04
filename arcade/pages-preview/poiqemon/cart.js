@@ -5,7 +5,9 @@ const lcd = cartOverlay.closest(".lcd");
 const cartTray = document.getElementById("cart-tray");
 const cartBackdrop = document.getElementById("cart-tray-backdrop");
 const openCartTray = document.getElementById("open-cart-tray");
-const cart = cartTray.querySelector("[data-cart-id]");
+const DEFAULT_CONFIG_CARTS = new Set(["marioland", "pacman", "deluxe"]);
+const CART_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const IMAGE_STEM_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 let cartCloseTimer;
 let trayOpener = openCartTray;
 
@@ -19,7 +21,8 @@ function openTray(event) {
     if (cartTray.inert) return;
     cartTray.classList.add("show");
     cartBackdrop.classList.add("show");
-    (cart.disabled ? document.getElementById("cart-tray-close") : cart).focus();
+    const firstFocus = cartTray.querySelector(".cart:not(:disabled)") || document.getElementById("cart-tray-close");
+    firstFocus.focus();
   });
 }
 
@@ -50,20 +53,88 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !cartTray.inert) closeTray();
 });
 
-const soloFile = document.getElementById("solo-rom-file");
-let inserting = false, fileTarget;
-for (const button of cartTray.querySelectorAll("[data-cart-id]")) {
-  button.addEventListener("click", () => {
-    if (button.dataset.cartId === "personal" || (button === cart && document.body.dataset.cartridgeSource === "local-file")) {
-      fileTarget = button; soloFile.value = ""; soloFile.click();
-    } else void insertSolo(button);
-  });
+function cartDisplayTitle(id, entry) {
+  if (typeof entry?.title === "string" && entry.title.trim()) return entry.title.trim();
+  return id.split("-").filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
 }
-soloFile.addEventListener("change", () => {
-  if (fileTarget && soloFile.files[0]) void insertSolo(fileTarget, soloFile.files[0]);
+
+function buildTextLabel(title) {
+  const span = document.createElement("span");
+  span.className = "cart-label-title file-cart-label";
+  span.textContent = title;
+  return span;
+}
+
+function renderConfiguredCarts(config) {
+  const cards = cartTray.querySelector(".cart-tray-cards");
+  if (!cards || !config?.cartridges || typeof config.cartridges !== "object") return;
+  let addedSolo = false;
+  for (const [id, entry] of Object.entries(config.cartridges)) {
+    if (DEFAULT_CONFIG_CARTS.has(id) || !CART_KEY_PATTERN.test(id) || !entry || typeof entry !== "object") continue;
+    if (cards.querySelector('[data-config-cart="' + id + '"]')) continue;
+    const isLink = entry.mode === "link";
+    const title = cartDisplayTitle(id, entry);
+    const card = document.createElement(isLink ? "a" : "button");
+    card.className = "cart";
+    card.dataset.configCart = id;
+    if (isLink) {
+      card.href = "?game=" + encodeURIComponent(id);
+      card.dataset.linkGame = id;
+      card.setAttribute("aria-label", title + ", two-player Game Link");
+    } else {
+      card.type = "button";
+      card.dataset.cartId = id;
+      card.setAttribute("aria-label", title + ", free solo play");
+      addedSolo = true;
+    }
+
+    const top = document.createElement("span");
+    top.className = "cart-top";
+    top.setAttribute("aria-hidden", "true");
+
+    const label = document.createElement("span");
+    label.className = "cart-label";
+    if (typeof entry.image === "string" && IMAGE_STEM_PATTERN.test(entry.image)) {
+      const img = document.createElement("img");
+      img.src = "assets/" + entry.image + ".png";
+      img.width = 160;
+      img.height = 144;
+      img.alt = "";
+      img.addEventListener("error", () => {
+        img.replaceWith(buildTextLabel(title));
+      }, {once: true});
+      label.append(img);
+    } else {
+      label.append(buildTextLabel(title));
+    }
+
+    const badge = document.createElement("span");
+    badge.className = isLink ? "cart-id" : "cart-id free-solo";
+    badge.textContent = isLink ? "2 PLAYERS" : "FREE SOLO";
+
+    card.append(top, label, badge);
+    cards.append(card);
+  }
+  if (addedSolo) {
+    const note = cartTray.querySelector(".cart-access-note");
+    if (note) {
+      note.textContent = "Play solo cartridges without a wallet. Two-player games need a Nubbie in each wallet.";
+    }
+  }
+}
+
+window.renderConfiguredCarts = renderConfiguredCarts;
+window.addEventListener("arcadeconfig", (event) => renderConfiguredCarts(event.detail));
+if (window.arcadeConfig) renderConfiguredCarts(window.arcadeConfig);
+
+let inserting = false;
+cartTray.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-cart-id]");
+  if (!button || button.disabled || !cartTray.contains(button)) return;
+  void insertSolo(button);
 });
 
-async function insertSolo(button, file) {
+async function insertSolo(button) {
   if (inserting) return;
   if (window.GB.currentCart() && !confirm("Switch cartridges? Save any progress you want to keep first.")) return;
   inserting = true;
@@ -74,14 +145,28 @@ async function insertSolo(button, file) {
   sub.textContent = button.getAttribute("aria-label") || button.textContent.trim();
   try {
     const id = button.dataset.cartId;
-    if (!file && id !== "marioland-rev1") file = await (await import("./library.js")).readGuestCart(id);
-    else if (!file && document.body.dataset.cartridgeSource === "inscription") file = await window.readArcadeCart("marioland");
+    const configKey = button.dataset.configCart || (id === "marioland-rev1" ? "marioland" : null);
+    let file = null;
+    if (id === "marioland-rev1") {
+      if (document.body.dataset.cartridgeSource === "inscription") {
+        if (typeof window.readArcadeCart !== "function") throw Error("Arcade is still loading. Try again.");
+        file = await window.readArcadeCart("marioland");
+      }
+    } else if (configKey) {
+      if (typeof window.readArcadeCart !== "function") throw Error("Arcade is still loading. Try again.");
+      file = await window.readArcadeCart(configKey);
+    } else {
+      file = await (await import("./library.js")).readGuestCart(id);
+    }
     await binjgbPromise;
     await window.GB.insertCart(id, file);
     cartOverlay.hidden = true;
-    for (const c of cartTray.querySelectorAll("[data-cart-id]")) {
-      const inserted = c === button && id !== "personal"; c.disabled = inserted; c.classList.toggle("inserted", inserted);
+    for (const c of cartTray.querySelectorAll("button[data-cart-id]")) {
+      const inserted = c === button;
+      c.disabled = inserted;
+      c.classList.toggle("inserted", inserted);
     }
+    window.dispatchEvent(new CustomEvent("arcadecartchange", {detail: window.GB.cartMeta?.() ?? null}));
     openCartTray.blur();
   } catch (error) {
     main.textContent = "INSERT FAILED";

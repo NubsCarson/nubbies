@@ -13,12 +13,12 @@ import {
   topUpBurner,
 } from "../chain-sdk.js";
 import { connectWallet, connection } from "../chain.js?v=holders-1";
+import { resolveSaveSlot } from "../cartridge.js";
 import { gatewayEndpoints } from "../gateway.js";
 
 // A binjgb snapshot includes CPU and RAM state. Zo's .sav files contain
 // cartridge SRAM and use a different format; keep those slots separate.
 export const repoName = "nubbies-arcade-saves";
-const marioSlot = "binjgb-v1/49fbd2f61f953d5ef28cab73e357e524c3009ad19fcf30f6a9ee0ae273be41dc.delta-state.gz";
 const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
   x => x.toString(16).padStart(2, "0")).join("");
 const isDenied = error => error?.code === 4001 || /reject|denied|cancel/i.test(error?.message || "");
@@ -84,12 +84,19 @@ export async function openSaveWallet(onRequest) {
   };
 }
 
-function saveSlot() {
+function saveSlot(game) {
   const cart = window.GB.currentCart();
-  if (cart === "marioland-rev1") return marioSlot;
-  if (cart === "pokemon-red") return "pokemon-red.sav.gz";
-  if (cart === "lsdj") return "lsdj-v940.sav.gz";
-  throw Error("Use a browser save for a personal cartridge.");
+  const meta = window.GB.cartMeta?.();
+  if (meta?.id === cart && meta?.slot?.path) {
+    return meta.slot;
+  }
+  const configured = window.arcadeConfig?.cartridges?.[cart];
+  return resolveSaveSlot(cart, {
+    sha256: configured?.sha256,
+    saveMode: configured?.saveMode ?? "auto",
+    hasBattery: Boolean(meta?.hasBattery),
+    sramBytes: game?.getExtRam?.()?.length ?? meta?.sramBytes ?? 0,
+  });
 }
 
 async function gzipBase64(payload) {
@@ -101,7 +108,7 @@ async function gzipBase64(payload) {
 }
 
 async function compressedState(game, slot) {
-  if (slot !== marioSlot) {
+  if (slot.kind === "sram") {
     const ram = game.getExtRam();
     if (!ram?.length) throw Error("This cartridge has no battery-backed save.");
     return gzipBase64(ram);
@@ -115,7 +122,8 @@ async function compressedState(game, slot) {
 }
 
 export async function saveToChain(game, wallet, report) {
-  const slot = saveSlot();
+  const slot = saveSlot(game);
+  const slotPath = slot.path;
   const content = await compressedState(game, slot);
   const compressedBytes = atob(content).length;
   const burner = await wallet.unlockBurner(report, compressedBytes);
@@ -126,10 +134,10 @@ export async function saveToChain(game, wallet, report) {
   const hasRepo = repos.some(r => r.name === repoName);
   const head = hasRepo ? await readLatestCommit(ref) : null;
   const tree = head ? await loadTree(head.treeTxId) : {};
-  if (tree[slot]?.hash === await digest(content)) return "This checkpoint is already saved.";
+  if (tree[slotPath]?.hash === await digest(content)) return "This checkpoint is already saved.";
   // IQ Git commits a full file tree. Preserve any other games in the repo.
   const files = Object.create(null);
-  for (const [path, entry] of Object.entries(tree)) if (path !== slot) {
+  for (const [path, entry] of Object.entries(tree)) if (path !== slotPath) {
     const old = await loadBlob(entry.txId);
     if (await digest(old) !== entry.hash) throw Error("Could not verify an existing save file.");
     files[path] = old;
@@ -137,8 +145,8 @@ export async function saveToChain(game, wallet, report) {
   if (hasRepo && (await readLatestCommit(ref))?.id !== head?.id) {
     throw Error("Your saves changed on another device. Try again.");
   }
-  files[slot] = content;
-  if (window.getEmulator() !== game || saveSlot() !== slot) {
+  files[slotPath] = content;
+  if (window.getEmulator() !== game || saveSlot(game).path !== slotPath) {
     throw Error("Cartridge changed. Save the current game again.");
   }
   const treeBytes = Object.keys(files).reduce((sum, path) => sum + path.length + 190, 64);
@@ -166,7 +174,7 @@ export async function saveToChain(game, wallet, report) {
       });
     }
     report("Saving checkpoint on Solana...", compressedBytes);
-    if (window.getEmulator() !== game || saveSlot() !== slot) {
+    if (window.getEmulator() !== game || saveSlot(game).path !== slotPath) {
       throw Error("Cartridge changed. Save the current game again.");
     }
     commit = await client.commit(repoName, "Save " + window.GB.currentCart(), files);
@@ -182,13 +190,15 @@ export async function saveToChain(game, wallet, report) {
 }
 
 export async function loadFromChain(game, wallet, report) {
-  const slot = saveSlot();
+  const slot = saveSlot(game);
+  const slotPath = slot.path;
+  const isDelta = slot.kind === "delta";
   const candidates = [];
   if (wallet.canSignMessage) {
     const burner = await wallet.unlockBurner(report);
     candidates.push({ owner: burner.publicKey.toBase58(), repos: [repoName] });
   }
-  candidates.push({ owner: wallet.owner, repos: slot === marioSlot ? [repoName] : [repoName, "gb-saves"] });
+  candidates.push({ owner: wallet.owner, repos: slot.legacyGbSaves ? [repoName, "gb-saves"] : [repoName] });
   report("Looking for your checkpoint...");
   let entry;
   for (const candidate of candidates) {
@@ -198,19 +208,19 @@ export async function loadFromChain(game, wallet, report) {
       const head = await readLatestCommit(commitTableRef(candidate.owner, name));
       if (!head) continue;
       const tree = await loadTree(head.treeTxId);
-      entry = tree[slot] || (name === "gb-saves" && tree[slot.replace(/\.gz$/, "")]);
+      entry = tree[slotPath] || (name === "gb-saves" && slot.legacyGbSaves && tree[slotPath.replace(/\.gz$/, "")]);
       if (entry) break;
     }
     if (entry) break;
   }
   if (!entry) return "No save for this cartridge in this wallet yet.";
   const encoded = await loadBlob(entry.txId);
-  const max = slot === marioSlot ? game.withNewStateFileData((_, buf) => buf.length) : game.getExtRam()?.length;
+  const max = isDelta ? game.withNewStateFileData((_, buf) => buf.length) : game.getExtRam()?.length;
   if (!max) throw Error("This cartridge has no compatible save data.");
   if (encoded.length > 4 * (max + 1024) || await digest(encoded) !== entry.hash) throw Error("Save verification failed.");
   const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
-  const payload = new Uint8Array(max + (slot === marioSlot ? 32 : 0));
+  const payload = new Uint8Array(max + (isDelta ? 32 : 0));
   let offset = 0;
   for (;;) {
     const { value, done } = await reader.read();
@@ -218,8 +228,8 @@ export async function loadFromChain(game, wallet, report) {
     if (value.length > payload.length - offset) { await reader.cancel(); throw Error("Incompatible checkpoint size."); }
     payload.set(value, offset); offset += value.length;
   }
-  if (window.getEmulator() !== game || window.arcadeMatch || saveSlot() !== slot || offset !== payload.length) throw Error("The cartridge or save data changed.");
-  if (slot !== marioSlot) {
+  if (window.getEmulator() !== game || window.arcadeMatch || saveSlot(game).path !== slotPath || offset !== payload.length) throw Error("The cartridge or save data changed.");
+  if (!isDelta) {
     if (!await window.GB.loadSave(payload)) throw Error("Could not restore cartridge RAM.");
     return "In-game save restored from Solana.";
   }

@@ -89,7 +89,6 @@
 <!-- ============ CARTRIDGE TRAY (slides up from bottom) ============ -->
 <div class="cart-tray-backdrop" id="cart-tray-backdrop" hidden></div>
 <div class="cart-tray" id="cart-tray" hidden inert>
-  <input type="file" id="solo-rom-file" accept=".gb,.gbc" hidden>
   <div class="cart-tray-handle">
     <div class="cart-tray-handle-bar"></div>
     <button class="cart-tray-close" id="cart-tray-close" aria-label="Close">✕</button>
@@ -128,6 +127,7 @@
   <div class="modal-body">
     <div class="modal-section">
       <div class="modal-row"><span class="modal-k">GAME</span><span class="modal-v" id="sc-game">No cartridge</span></div>
+      <div class="modal-row" id="sc-mode-row" hidden><span class="modal-k">SAVE MODE</span><span class="modal-v" id="sc-mode"></span></div>
       <div class="modal-row"><span class="modal-k">WALLET</span><span class="modal-v" id="sc-wallet">Disconnected</span></div>
       <div class="modal-row"><span class="modal-k">IQ GIT</span><span class="modal-v">nubbies-arcade-saves</span></div>
       <div class="modal-row"><span class="modal-k">WALLET REQUESTS</span><span class="modal-v" id="sc-signatures">0</span></div>

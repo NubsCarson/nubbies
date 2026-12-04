@@ -2,8 +2,13 @@ import {config,connectPlayer,randomSecret,readCartridge,readSignal,writeSignal,a
 import {openMultiplayerMode} from "./multiplayer-mode.js";
 import {openMatchAudio} from "./match-audio.js";
 import {bindArcadeControls} from "./controls.js";
+import {defaultLinkGames,isConfiguredLinkGame} from "./protocol.js";
+import {formatCartridgeTitle} from "./cartridge.js";
 
 window.readArcadeCart=readCartridge;
+window.arcadeConfig=config;
+window.renderConfiguredCarts?.(config);
+window.dispatchEvent(new CustomEvent("arcadeconfig",{detail:config}));
 const byId=(id)=>document.getElementById(id);
 const dialog=byId("link-dialog");
 const holderAsset=byId("holder-asset");
@@ -17,7 +22,11 @@ if(config.access==="holders"){
 }
 const output=byId("link-status");
 const hash=new URLSearchParams(location.hash.slice(1));
-const titles={pacman:"Pac-Man",deluxe:"Super Mario Bros. Deluxe"};
+const defaultTitles={pacman:"Pac-Man",deluxe:"Super Mario Bros. Deluxe"};
+function gameTitle(id){
+  if(Object.hasOwn(defaultTitles,id))return defaultTitles[id];
+  return formatCartridgeTitle(id,config.cartridges?.[id]);
+}
 let game;
 let peer;
 let data;
@@ -59,19 +68,22 @@ function action(id,handler) {
   });
 }
 function selectGame(id) {
+  if(!isConfiguredLinkGame(id,config.cartridges))return;
   game=id;
-  opened(titles[id]);
+  opened(gameTitle(id));
   output.textContent=config.access==="open"
     ?"Connect your wallet to create an invite."
     :"Both players need a Nubbie. Connect the wallet that owns yours.";
 }
-document.querySelectorAll("[data-link-game]").forEach(link=>link.addEventListener("click",event=>{
+byId("cart-tray").addEventListener("click",event=>{
+  const link=event.target.closest("[data-link-game]");
+  if(!link)return;
   if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   event.preventDefault();
   selectGame(link.dataset.linkGame);
-}));
+});
 const selectedGame=new URLSearchParams(location.search).get("game");
-if(!hash.has("offer")&&Object.hasOwn(titles,selectedGame))selectGame(selectedGame);
+if(!hash.has("offer")&&isConfiguredLinkGame(selectedGame,config.cartridges))selectGame(selectedGame);
 if(hash.has("offer")){
   opened("Join multiplayer");
   byId("create-link").hidden=true;
@@ -192,22 +204,27 @@ function bootHost(rom) {
       for(const player of [1,2])linkedWorker.postMessage({type:"loadRom",player,data:rom});
     } else if(message.type==="romLoaded"){
       if(++loaded!==2)return;
-      output.textContent="Opening the two-player mode…";
-      void Promise.all([1,2].map(player=>openMultiplayerMode({
-        game,player,signal,
-        frame:()=>frames[player-1],
-        press:(button,pressed)=>{
-          if(worker===linkedWorker)linkedWorker.postMessage({type:"setInput",player,buttons:pressed?1<<button:0});
-        }
-      }))).then(()=>{
-        if(signal.aborted||worker!==linkedWorker||data?.readyState!=="open")return;
+      if(defaultLinkGames.includes(game)){
+        output.textContent="Opening the two-player mode…";
+        void Promise.all([1,2].map(player=>openMultiplayerMode({
+          game,player,signal,
+          frame:()=>frames[player-1],
+          press:(button,pressed)=>{
+            if(worker===linkedWorker)linkedWorker.postMessage({type:"setInput",player,buttons:pressed?1<<button:0});
+          }
+        }))).then(()=>{
+          if(signal.aborted||worker!==linkedWorker||data?.readyState!=="open")return;
+          showDisplay();
+          data.send(JSON.stringify({type:"ready"}));
+        }).catch(error=>{
+          if(signal.aborted||worker!==linkedWorker)return;
+          if(data?.readyState==="open")data.send(JSON.stringify({type:"abort"}));
+          failLink(error.message);
+        });
+      }else if(!signal.aborted&&worker===linkedWorker&&data?.readyState==="open"){
         showDisplay();
         data.send(JSON.stringify({type:"ready"}));
-      }).catch(error=>{
-        if(signal.aborted||worker!==linkedWorker)return;
-        if(data?.readyState==="open")data.send(JSON.stringify({type:"abort"}));
-        failLink(error.message);
-      });
+      }
       let last=0;
       const tick=(now)=>{
         if(worker!==linkedWorker)return;
@@ -286,7 +303,7 @@ action("join-link",async()=>{
   if(signal.aborted)return;
   if(author===signer.publicKey.toBase58())throw Error("Player two needs a different wallet.");
   game=message.game;
-  byId("link-title").textContent=titles[game];
+  byId("link-title").textContent=gameTitle(game);
   const cartridge=await readCartridge(game);
   if(!cartridge.size)throw Error("Cartridge verification failed.");
   if(signal.aborted)return;

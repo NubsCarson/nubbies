@@ -1,10 +1,15 @@
 import {isIP} from "node:net";
+import {cartridgeKeyPattern} from "../pages-preview/protocol.js";
 
 export const assets={
   marioland:{image:"marioland-title",title:"Super Mario Land",extension:".gb"},
   pacman:{image:"pacman-cart-title",title:"Pac-Man",extension:".gb"},
   deluxe:{image:"deluxe-cart-title",title:"Mario Deluxe",extension:".gbc"},
 };
+export {cartridgeKeyPattern};
+const reservedCartridgeIds=new Set(["marioland-rev1","pokemon-red","lsdj","personal"]);
+const imageNamePattern=/^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const maxCartridgeBytes=8*1024*1024;
 const alphabet="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 export function publicUrl(value,protocol){
@@ -50,17 +55,74 @@ export function publicConfig(input){
     !server||Object.keys(server).some(key=>key!=="urls")||
     typeof server.urls!=="string"||!/^stuns?:[a-z0-9.-]+(?::[0-9]+)?$/i.test(server.urls)
   ))throw Error("List public STUN URLs. Private relay credentials require separate delivery.");
+  const inputCartridges=input.cartridges;
+  if(!inputCartridges||typeof inputCartridges!=="object"||Array.isArray(inputCartridges)){
+    throw Error("Set the approved inscription, SHA-256, encoding, and size for marioland.");
+  }
   const cartridges={};
   for(const [id,{extension}] of Object.entries(assets)){
-    const entry=input.cartridges?.[id];
-    if(!entry||!isBase58Bytes(entry.signature,64)||!/^[a-f\d]{64}$/.test(entry.sha256)||
-       !Number.isSafeInteger(entry.size)||entry.size<1||entry.size>2*1024*1024||
+    const entry=inputCartridges[id];
+    if(!entry||typeof entry!=="object"||!isBase58Bytes(entry.signature,64)||!/^[a-f\d]{64}$/.test(entry.sha256)||
+       !Number.isSafeInteger(entry.size)||entry.size<1||entry.size>maxCartridgeBytes||
        !["gzip","brotli"].includes(entry.compression)||typeof entry.filename!=="string"||
-       !/^[a-z0-9][a-z0-9.-]*$/i.test(entry.filename)||!entry.filename.endsWith(extension)){
+       !/^[a-z0-9][a-z0-9.-]*$/i.test(entry.filename)||entry.filename.includes("..")||!entry.filename.endsWith(extension)){
       throw Error("Set the approved inscription, SHA-256, encoding, and size for "+id+".");
     }
     const {filename,signature,sha256,size,compression}=entry;
     cartridges[id]={filename,signature,sha256,size,compression};
+  }
+  for(const [id,entry] of Object.entries(inputCartridges)){
+    if(Object.hasOwn(assets,id))continue;
+    if(!cartridgeKeyPattern.test(id)||reservedCartridgeIds.has(id)||id.startsWith("personal-")){
+      throw Error("Invalid cartridge key: "+id+".");
+    }
+    if(!entry||typeof entry!=="object"||Array.isArray(entry)||!isBase58Bytes(entry.signature,64)||!/^[a-f\d]{64}$/.test(entry.sha256)||
+       !Number.isSafeInteger(entry.size)||entry.size<1||entry.size>maxCartridgeBytes||
+       !["gzip","brotli"].includes(entry.compression)||typeof entry.filename!=="string"||
+       !/^[a-z0-9][a-z0-9.-]*$/i.test(entry.filename)||entry.filename.includes("..")||!/\.(?:gb|gbc)$/i.test(entry.filename)){
+      throw Error("Set the approved inscription, SHA-256, encoding, and size for "+id+".");
+    }
+    const mode=entry.mode??"solo";
+    if(mode!=="solo"&&mode!=="link"){
+      throw Error("Set mode to solo or link for "+id+".");
+    }
+    if(entry.saveMode!==undefined&&!["auto","sram","delta"].includes(entry.saveMode)){
+      throw Error("Set saveMode to auto, sram, or delta for "+id+".");
+    }
+    let title;
+    if(entry.title!==undefined){
+      if(typeof entry.title!=="string"||/[\x00-\x1f\x7f]/.test(entry.title)){
+        throw Error("Set a valid title for "+id+".");
+      }
+      title=entry.title.trim();
+      if(title.length<1||title.length>48){
+        throw Error("Set a valid title for "+id+".");
+      }
+    }
+    let image;
+    if(entry.image!==undefined){
+      if(typeof entry.image!=="string"){
+        throw Error("Set a valid image name for "+id+".");
+      }
+      const stem=entry.image.replace(/\.png$/i,"");
+      if(!imageNamePattern.test(stem)){
+        throw Error("Set a valid image name for "+id+".");
+      }
+      image=stem;
+    }
+    const sanitized={
+      filename:entry.filename,
+      signature:entry.signature,
+      sha256:entry.sha256,
+      size:entry.size,
+      compression:entry.compression,
+      mode,
+    };
+    if(entry.saveMode!==undefined)sanitized.saveMode=entry.saveMode;
+    else if(mode==="solo")sanitized.saveMode="auto";
+    if(title!==undefined)sanitized.title=title;
+    if(image!==undefined)sanitized.image=image;
+    cartridges[id]=sanitized;
   }
   return {rpc:rpc.href,wsEndpoint:socket.href,gateway:gateway.href,gatewayFallbacks,test:false,access,...(access==="holders"?{collection:input.collection}:{}),cartridges,iceServers:input.iceServers};
 }

@@ -2,7 +2,7 @@ import {Connection,PublicKey,iq,normalizeSignatureBytes,readSignalFilename} from
 import {notifyTableRow,readFromGateway} from "./gateway.js";
 import {configureNetwork} from "./connection-settings.js";
 import {decodeCartridge} from "./cartridge.js";
-import {coreProgramId,replyRoot,replyTable,signaturePattern} from "./protocol.js";
+import {coreProgramId,isValidSignalMessage,replyRoot,replyTable,signaturePattern} from "./protocol.js";
 import {discoverReply} from "./replies.js";
 
 export const config=await fetch(new URL("./config.json?v=holders-1",import.meta.url)).then(r=>r.json());
@@ -52,7 +52,7 @@ async function readInscription(signature) {
 
 export async function readCartridge(id) {
   const entry=config.cartridges[id];
-  if(!entry||!signaturePattern.test(entry.signature)||!Number.isSafeInteger(entry.size)||entry.size<1||entry.size>2*1024*1024) {
+  if(!entry||!signaturePattern.test(entry.signature)||!Number.isSafeInteger(entry.size)||entry.size<1||entry.size>8*1024*1024) {
     throw Error("No valid cartridge inscription configured.");
   }
   const cached=await readFromGateway("/data/"+entry.signature,record=>decodeCartridge(entry,record?.data));
@@ -149,9 +149,7 @@ export async function readSignal(signature,secret,kind) {
   const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:decode(iv)},await roomKey(secret),decode(ciphertext))
     .catch(()=>{throw Error("This connection record belongs to another room.");});
   const message=JSON.parse(decoder.decode(clear));
-  if(message.kind!==kind||message.description?.type!==kind||typeof message.description.sdp!=="string"||message.description.sdp.length>65536||
-    !["pacman","deluxe"].includes(message.game)||!Number.isSafeInteger(message.expires)||Date.now()>message.expires||
-    message.expires>Date.now()+30*60*1000) throw Error("Invalid or expired connection record.");
+  if(!isValidSignalMessage(message,kind,config)) throw Error("Invalid or expired connection record.");
   await checkAccess(author,message.nubbie);
   return {author:author.toBase58(),message};
 }

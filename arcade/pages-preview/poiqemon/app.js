@@ -131,13 +131,24 @@ let saving = false;
 function updateSaveView() {
   const ready = Boolean(window.getEmulator()) && !window.arcadeMatch;
   const id = window.GB?.currentCart();
+  const meta = ready ? window.GB?.cartMeta?.() : null;
   const titles = {"marioland-rev1":"Super Mario Land · Rev 1", "pokemon-red":"Pokémon Red", lsdj:"LSDj"};
-  document.getElementById("sc-game").textContent = ready ? titles[id] || "Personal cartridge" : "No solo cartridge";
+  const chainSupported = Boolean(meta?.slot?.path || titles[id]);
+  document.getElementById("sc-game").textContent = ready ? (meta?.title || titles[id] || id || "Cartridge") : "No solo cartridge";
+  const modeRow = document.getElementById("sc-mode-row");
+  if (modeRow) {
+    modeRow.hidden = !ready || !meta?.slot;
+    if (!modeRow.hidden) {
+      document.getElementById("sc-mode").textContent = meta.slot.kind === "sram"
+        ? "Battery SRAM (.sav.gz)"
+        : "Emulator checkpoint (.delta-state.gz)";
+    }
+  }
   document.getElementById("sc-wallet").textContent = saveWallet ? saveWallet.owner.slice(0, 5) + "…" + saveWallet.owner.slice(-5) : "Disconnected";
   connectSave.hidden = Boolean(saveWallet);
   chainActions.hidden = !saveWallet;
   saveButton.disabled = loadButton.disabled = saving || !ready;
-  for (const button of [connectSave, ...chainActions.querySelectorAll("button")]) button.disabled = saving || !ready || !titles[id];
+  for (const button of [connectSave, ...chainActions.querySelectorAll("button")]) button.disabled = saving || !ready || !chainSupported;
 }
 function saveProgress(text, bytes) {
   saveStatus.textContent = text;
@@ -147,8 +158,11 @@ function saveProgress(text, bytes) {
 document.getElementById("open-save-center").addEventListener("click", () => {
   updateSaveView();
   if (!saving) document.getElementById("sc-size-row").hidden = true;
-  if (!saving) saveProgress(saveButton.disabled ? "Insert a solo cartridge first." : window.GB.currentCart()?.startsWith("personal-") ? "Personal cartridges save in this browser." : "");
+  if (!saving) saveProgress(saveButton.disabled ? "Insert a solo cartridge first." : "");
   saveCenter.showModal();
+});
+window.addEventListener("arcadecartchange", () => {
+  if (saveCenter.open) updateSaveView();
 });
 async function chainAction(button, operation) {
   if (saving || button.disabled) return;

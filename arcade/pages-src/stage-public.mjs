@@ -16,15 +16,39 @@ const config=publicConfig(JSON.parse(await readFile(inputPath,"utf8")));
 const preview=new URL("../pages-preview/",import.meta.url);
 const html=await readFile(new URL("index.html",preview),"utf8");
 const cartridgeArt=new Map();
+function assertCartridgePng(bytes,file){
+  if(bytes.length<33||!bytes.subarray(0,8).equals(Buffer.from("89504e470d0a1a0a","hex"))||
+     bytes.toString("ascii",12,16)!=="IHDR"||bytes.readUInt32BE(16)!==160||bytes.readUInt32BE(20)!==144){
+    throw Error("Expected a 160 × 144 PNG for "+file+".");
+  }
+}
 if(artworkDirectory){
   for(const {image} of Object.values(assets)){
     const file=image+".png";
     const bytes=await readFile(resolve(artworkDirectory,file));
-    if(bytes.length<33||!bytes.subarray(0,8).equals(Buffer.from("89504e470d0a1a0a","hex"))||
-       bytes.toString("ascii",12,16)!=="IHDR"||bytes.readUInt32BE(16)!==160||bytes.readUInt32BE(20)!==144){
-      throw Error("Expected a 160 × 144 PNG for "+file+".");
-    }
+    assertCartridgePng(bytes,file);
     cartridgeArt.set("assets/"+file,bytes);
+  }
+  for(const [id,entry] of Object.entries(config.cartridges)){
+    if(Object.hasOwn(assets,id))continue;
+    const stem=entry.image??id;
+    const file=stem+".png";
+    try{
+      const bytes=await readFile(resolve(artworkDirectory,file));
+      assertCartridgePng(bytes,file);
+      cartridgeArt.set("assets/"+file,bytes);
+      entry.image=stem;
+    }catch(error){
+      if(error?.code==="ENOENT"){
+        delete entry.image;
+      }else{
+        throw error;
+      }
+    }
+  }
+}else{
+  for(const [id,entry] of Object.entries(config.cartridges)){
+    if(!Object.hasOwn(assets,id))delete entry.image;
   }
 }
 let replacements=0;

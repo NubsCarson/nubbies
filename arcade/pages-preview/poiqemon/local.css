@@ -537,6 +537,9 @@ body:not(.holder-view) .page-stack {
   place-items:center;
   height:100%;
   padding:4px;
+  line-height:1.2;
+  overflow-wrap:anywhere;
+  text-align:center;
 }
 
 @media (prefers-reduced-motion: reduce) {
