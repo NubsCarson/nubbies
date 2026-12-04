@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "specs": {
+    "spec/arcade/index.md": {
+      "@document": [
+        "613f67f215eb"
+      ],
+      "## Story: Join a match": [
+        "2f6928d36c20"
+      ],
+      "Story: Join a match / Only a confirmed and verified reply can establish a match": [
+        "e3b0c44298fc",
+        "6ca2c97c9887"
+      ]
+    },
+    "spec/collection/index.md": {
+      "@document": [
+        "7c6951d79133"
+      ],
+      "## Story: Prepare the full-resolution edition": [
+        "44ab352f6c94"
+      ],
+      "Story: Prepare the full-resolution edition / The mint is ready only after hosted Studio preserves the full edition": [
+        "e3b0c44298fc",
+        "9d6ea9a48d1e"
+      ]
+    },
+    "spec/index.md": {
+      "@document": [
+        "3a715c5ace9b"
+      ]
+    },
+    "spec/maker/index.md": {
+      "@document": [
+        "184a794152d0"
+      ],
+      "## Story: Use the maker": [
+        "f0d75205f310"
+      ],
+      "Story: Use the maker / Download requires verified art": [
+        "e3b0c44298fc",
+        "d4b0764c0047"
+      ]
+    },
+    "spec/publishing/index.md": {
+      "@document": [
+        "969f005ea872"
+      ],
+      "## Story: Publish through IQ Pages": [
+        "318df21a9219"
+      ],
+      "Story: Publish through IQ Pages / Publication and DNS each require the corresponding proof and approval": [
+        "e3b0c44298fc",
+        "26021ca03eee"
+      ]
+    }
+  },
+  "contracts": {},
+  "unproved": {}
+}
