@@ -84,6 +84,83 @@ export function formatCartridgeTitle(id,entry,headerTitle){
   return "Cartridge";
 }
 
+export const MAX_CARTRIDGE_IMAGE_BYTES=262144;
+
+export function sniffImageMime(input){
+  const b=input instanceof Uint8Array?input:new Uint8Array(input);
+  if(b.byteLength<12)return null;
+  if(b[0]===0x89&&b[1]===0x50&&b[2]===0x4e&&b[3]===0x47&&b[4]===0x0d&&b[5]===0x0a&&b[6]===0x1a&&b[7]===0x0a){
+    return "image/png";
+  }
+  if(b[0]===0x52&&b[1]===0x49&&b[2]===0x46&&b[3]===0x46&&b[8]===0x57&&b[9]===0x45&&b[10]===0x42&&b[11]===0x50){
+    return "image/webp";
+  }
+  if(b[0]===0xff&&b[1]===0xd8&&b[2]===0xff){
+    return "image/jpeg";
+  }
+  if(b[0]===0x47&&b[1]===0x49&&b[2]===0x46&&b[3]===0x38&&(b[4]===0x37||b[4]===0x39)&&b[5]===0x61){
+    return "image/gif";
+  }
+  return null;
+}
+
+function bytesToBase64(bytes){
+  let binary="";
+  const chunk=0x8000;
+  for(let i=0;i<bytes.byteLength;i+=chunk){
+    binary+=String.fromCharCode(...bytes.subarray(i,i+chunk));
+  }
+  return btoa(binary);
+}
+
+export async function decodeCartridgeImage(input,expectedSha256){
+  const bytes=input instanceof Uint8Array?input:new Uint8Array(input);
+  if(bytes.byteLength<12||bytes.byteLength>MAX_CARTRIDGE_IMAGE_BYTES){
+    throw Error("Cartridge artwork size is out of bounds.");
+  }
+  const mime=sniffImageMime(bytes);
+  if(!mime){
+    throw Error("Unsupported cartridge artwork format.");
+  }
+  if(expectedSha256!==undefined){
+    if(typeof expectedSha256!=="string"||!/^[a-f\d]{64}$/.test(expectedSha256)){
+      throw Error("Invalid cartridge artwork hash.");
+    }
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
+    if(hash!==expectedSha256){
+      throw Error("Cartridge artwork hash failed verification.");
+    }
+  }
+  return "data:"+mime+";base64,"+bytesToBase64(bytes);
+}
+
+export async function decodeCartridgeImagePayload(payload,expectedSha256){
+  if(typeof payload!=="string"||!payload.trim()||payload.length>MAX_CARTRIDGE_IMAGE_BYTES*2){
+    throw Error("Invalid cartridge artwork payload.");
+  }
+  let source=payload.trim();
+  if(source.startsWith("{")){
+    const parsed=JSON.parse(source);
+    if(!parsed||typeof parsed!=="object"||typeof parsed.body!=="string"){
+      throw Error("Cartridge artwork feed row has no image body.");
+    }
+    if(parsed.kind!==undefined&&parsed.kind!=="image"){
+      throw Error("Cartridge artwork feed row is not an image.");
+    }
+    source=parsed.body.trim();
+  }
+  const dataUrlMatch=source.match(/^data:image\/(?:png|webp|jpeg|gif);base64,([A-Za-z0-9+/=\s]+)$/i);
+  const rawBase64=dataUrlMatch?dataUrlMatch[1]:source;
+  const cleaned=rawBase64.replace(/\s+/g,"");
+  if(!cleaned||cleaned.length>Math.ceil(MAX_CARTRIDGE_IMAGE_BYTES/3)*4){
+    throw Error("Invalid cartridge artwork base64 payload.");
+  }
+  const binary=atob(cleaned);
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  return decodeCartridgeImage(bytes,expectedSha256);
+}
+
 export async function decodeCartridge(entry,text,brotliModule) {
   if(typeof text!=="string"||text.length>entry.size*2)throw Error("Invalid cartridge payload.");
   const binary=Uint8Array.from(atob(text),c=>c.charCodeAt(0));

@@ -1,7 +1,7 @@
 import {Connection,PublicKey,iq,normalizeSignatureBytes,readSignalFilename} from "./chain-sdk.js";
-import {notifyTableRow,readFromGateway} from "./gateway.js";
+import {notifyTableRow,readBinaryFromGateway,readFromGateway} from "./gateway.js";
 import {configureNetwork} from "./connection-settings.js";
-import {decodeCartridge} from "./cartridge.js";
+import {MAX_CARTRIDGE_IMAGE_BYTES,decodeCartridge,decodeCartridgeImage,decodeCartridgeImagePayload} from "./cartridge.js";
 import {coreProgramId,isValidSignalMessage,replyRoot,replyTable,signaturePattern} from "./protocol.js";
 import {discoverReply} from "./replies.js";
 
@@ -57,6 +57,54 @@ export async function readCartridge(id) {
   }
   const cached=await readFromGateway("/data/"+entry.signature,record=>decodeCartridge(entry,record?.data));
   return new File([cached??await decodeCartridge(entry,await readInscription(entry.signature))],entry.filename);
+}
+
+const cartridgeImageCache=new Map();
+const cartridgeImageInFlight=new Map();
+
+export async function readCartridgeImage(id,signal) {
+  const entry=config.cartridges?.[id];
+  if(!entry||typeof entry.imageSignature!=="string"||!signaturePattern.test(entry.imageSignature)) {
+    return null;
+  }
+  const cacheKey=id+":"+entry.imageSignature+":"+(entry.imageSha256||"");
+  if(cartridgeImageCache.has(cacheKey))return cartridgeImageCache.get(cacheKey);
+  if(cartridgeImageInFlight.has(cacheKey))return cartridgeImageInFlight.get(cacheKey);
+  const promise=(async()=>{
+    const sig=entry.imageSignature;
+    const expectedSha=entry.imageSha256;
+    const fromImg=await readBinaryFromGateway(
+      "/img/"+sig,
+      bytes=>decodeCartridgeImage(bytes,expectedSha),
+      signal,
+      MAX_CARTRIDGE_IMAGE_BYTES,
+    );
+    if(fromImg){
+      cartridgeImageCache.set(cacheKey,fromImg);
+      return fromImg;
+    }
+    const fromData=await readFromGateway(
+      "/data/"+sig,
+      record=>decodeCartridgeImagePayload(record?.data,expectedSha),
+      signal,
+    );
+    if(fromData){
+      cartridgeImageCache.set(cacheKey,fromData);
+      return fromData;
+    }
+    try{
+      const raw=await readInscription(sig);
+      const decoded=await decodeCartridgeImagePayload(raw,expectedSha);
+      cartridgeImageCache.set(cacheKey,decoded);
+      return decoded;
+    }catch{
+      return null;
+    }
+  })().finally(()=>{
+    if(cartridgeImageInFlight.get(cacheKey)===promise)cartridgeImageInFlight.delete(cacheKey);
+  });
+  cartridgeImageInFlight.set(cacheKey,promise);
+  return promise;
 }
 
 function matchesHolder(account,wallet) {

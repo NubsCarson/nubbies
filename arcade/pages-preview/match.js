@@ -1,4 +1,4 @@
-import {config,connectPlayer,randomSecret,readCartridge,readSignal,writeSignal,announceAnswer,findAnswer} from "./chain.js";
+import {config,connectPlayer,randomSecret,readCartridge,readCartridgeImage,readSignal,writeSignal,announceAnswer,findAnswer} from "./chain.js";
 import {openMultiplayerMode} from "./multiplayer-mode.js";
 import {openMatchAudio} from "./match-audio.js";
 import {bindArcadeControls} from "./controls.js";
@@ -7,6 +7,7 @@ import {formatCartridgeTitle,parseGbHeader} from "./cartridge.js";
 import {MAX_CHANNEL_MESSAGE_CHARS,createMatchSramController,hasMeaningfulSram} from "./sram-store.js";
 
 window.readArcadeCart=readCartridge;
+window.readArcadeImage=readCartridgeImage;
 window.arcadeConfig=config;
 window.renderConfiguredCarts?.(config);
 window.dispatchEvent(new CustomEvent("arcadeconfig",{detail:config}));

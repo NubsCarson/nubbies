@@ -8,6 +8,7 @@ const openCartTray = document.getElementById("open-cart-tray");
 const DEFAULT_CONFIG_CARTS = new Set(["marioland", "pacman", "deluxe"]);
 const CART_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const IMAGE_STEM_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const IMAGE_SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{80,100}$/;
 let cartCloseTimer;
 let trayOpener = openCartTray;
 
@@ -65,6 +66,22 @@ function buildTextLabel(title) {
   return span;
 }
 
+function attachInscribedImage(label, id, title) {
+  if (typeof window.readArcadeImage !== "function") return;
+  void window.readArcadeImage(id).then((dataUrl) => {
+    if (!dataUrl || !label.isConnected) return;
+    const img = document.createElement("img");
+    img.src = dataUrl;
+    img.width = 160;
+    img.height = 144;
+    img.alt = "";
+    img.addEventListener("error", () => {
+      img.replaceWith(buildTextLabel(title));
+    }, {once: true});
+    label.replaceChildren(img);
+  }).catch(() => {});
+}
+
 function renderConfiguredCarts(config) {
   const cards = cartTray.querySelector(".cart-tray-cards");
   if (!cards || !config?.cartridges || typeof config.cartridges !== "object") return;
@@ -94,6 +111,7 @@ function renderConfiguredCarts(config) {
 
     const label = document.createElement("span");
     label.className = "cart-label";
+    const hasImageSig = typeof entry.imageSignature === "string" && IMAGE_SIG_PATTERN.test(entry.imageSignature);
     if (typeof entry.image === "string" && IMAGE_STEM_PATTERN.test(entry.image)) {
       const img = document.createElement("img");
       img.src = "assets/" + entry.image + ".png";
@@ -102,10 +120,12 @@ function renderConfiguredCarts(config) {
       img.alt = "";
       img.addEventListener("error", () => {
         img.replaceWith(buildTextLabel(title));
+        if (hasImageSig) attachInscribedImage(label, id, title);
       }, {once: true});
       label.append(img);
     } else {
       label.append(buildTextLabel(title));
+      if (hasImageSig) attachInscribedImage(label, id, title);
     }
 
     const badge = document.createElement("span");

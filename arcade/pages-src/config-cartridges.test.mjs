@@ -10,10 +10,14 @@ import { gzipSync } from "node:zlib";
 import { assets, publicConfig } from "./public-config.mjs";
 import {
   BATTERY_CART_TYPES,
+  MAX_CARTRIDGE_IMAGE_BYTES,
   decodeCartridge,
+  decodeCartridgeImage,
+  decodeCartridgeImagePayload,
   formatCartridgeTitle,
   parseGbHeader,
   resolveSaveSlot,
+  sniffImageMime,
 } from "../pages-preview/cartridge.js";
 import {
   cartridgeKeyPattern,
@@ -691,4 +695,132 @@ test("stage-public.mjs rejects unversioned local references and stale ?v=holders
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
+});
+
+test("publicConfig validates optional imageSignature and imageSha256 and stage-public preserves them", async () => {
+  const validPngSha = createHash("sha256").update(validPng160x144).digest("hex");
+  const cfg = publicConfig(makeBaseConfig({
+    "feed-art-cart": {
+      filename: "feed-art.gbc",
+      signature: validSignature,
+      sha256: "3".repeat(64),
+      compression: "gzip",
+      size: 65536,
+      title: "Feed Art Cart",
+      imageSignature: validSignature,
+      imageSha256: validPngSha,
+    },
+  }));
+  assert.equal(cfg.cartridges["feed-art-cart"].imageSignature, validSignature);
+  assert.equal(cfg.cartridges["feed-art-cart"].imageSha256, validPngSha);
+
+  // Reject malformed imageSignature
+  assert.throws(() => publicConfig(makeBaseConfig({
+    "bad-sig": {
+      filename: "bad.gb",
+      signature: validSignature,
+      sha256: "4".repeat(64),
+      compression: "gzip",
+      size: 32768,
+      imageSignature: "not-a-valid-sig",
+    },
+  })), /imageSignature/);
+
+  // Reject imageSha256 without imageSignature
+  assert.throws(() => publicConfig(makeBaseConfig({
+    "orphan-sha": {
+      filename: "orphan.gb",
+      signature: validSignature,
+      sha256: "5".repeat(64),
+      compression: "gzip",
+      size: 32768,
+      imageSha256: validPngSha,
+    },
+  })), /imageSignature alongside imageSha256/);
+
+  // Reject non-hex imageSha256
+  assert.throws(() => publicConfig(makeBaseConfig({
+    "bad-sha": {
+      filename: "badsha.gb",
+      signature: validSignature,
+      sha256: "6".repeat(64),
+      compression: "gzip",
+      size: 32768,
+      imageSignature: validSignature,
+      imageSha256: "zzzz",
+    },
+  })), /imageSha256/);
+
+  // stage-public.mjs without artworkDirectory must preserve imageSignature and imageSha256
+  const { temp, mirror } = await createIsolatedArcadeMirror();
+  try {
+    const cfgPath = join(temp, "cfg.json");
+    const outDir = join(temp, "staged");
+    await writeFile(cfgPath, JSON.stringify(makeBaseConfig({
+      "feed-art-cart": {
+        filename: "feed-art.gbc",
+        signature: validSignature,
+        sha256: "3".repeat(64),
+        compression: "gzip",
+        size: 65536,
+        title: "Feed Art Cart",
+        imageSignature: validSignature,
+        imageSha256: validPngSha,
+      },
+    })));
+    execFileSync(process.execPath, [join(mirror, "pages-src", "stage-public.mjs"), cfgPath, outDir], { stdio: "pipe" });
+    const stagedCfg = JSON.parse(await readFile(join(outDir, "config.json"), "utf8"));
+    assert.equal(stagedCfg.cartridges["feed-art-cart"].imageSignature, validSignature);
+    assert.equal(stagedCfg.cartridges["feed-art-cart"].imageSha256, validPngSha);
+    assert.equal(stagedCfg.cartridges["feed-art-cart"].image, undefined);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("decodeCartridgeImage and decodeCartridgeImagePayload verify raster magic bytes, global-feed JSON, sha256, and reject SVG/oversized", async () => {
+  const validPngSha = createHash("sha256").update(validPng160x144).digest("hex");
+  assert.equal(sniffImageMime(validPng160x144), "image/png");
+
+  // Direct binary PNG with SHA-256 verification
+  const dataUrl = await decodeCartridgeImage(validPng160x144, validPngSha);
+  assert.ok(dataUrl.startsWith("data:image/png;base64,"));
+  assert.deepEqual(Buffer.from(dataUrl.split(",")[1], "base64"), validPng160x144);
+
+  // iqlabs.dev / inscribe.codes global-feed JSON row unwrapping
+  const feedRow = JSON.stringify({
+    kind: "image",
+    body: "data:image/png;base64," + validPng160x144.toString("base64"),
+    who: validCollection,
+  });
+  const fromFeed = await decodeCartridgeImagePayload(feedRow, validPngSha);
+  assert.equal(fromFeed, dataUrl);
+
+  // Reject SHA-256 mismatch
+  await assert.rejects(
+    () => decodeCartridgeImage(validPng160x144, "0".repeat(64)),
+    /hash failed verification/,
+  );
+
+  // Reject SVG XSS payload even when disguised inside a data:image/png URL or feed row
+  const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>');
+  assert.equal(sniffImageMime(svgBytes), null);
+  await assert.rejects(() => decodeCartridgeImage(svgBytes), /Unsupported cartridge artwork format/);
+  const maliciousFeed = JSON.stringify({
+    kind: "image",
+    body: "data:image/png;base64," + svgBytes.toString("base64"),
+    who: validCollection,
+  });
+  await assert.rejects(() => decodeCartridgeImagePayload(maliciousFeed), /Unsupported cartridge artwork format/);
+
+  // Reject non-image feed row kind
+  await assert.rejects(
+    () => decodeCartridgeImagePayload(JSON.stringify({ kind: "text", body: "hello" })),
+    /not an image/,
+  );
+
+  // Reject oversized image (> 256 KiB)
+  const huge = new Uint8Array(MAX_CARTRIDGE_IMAGE_BYTES + 16);
+  huge.set(validPng160x144.subarray(0, 12), 0);
+  await assert.rejects(() => decodeCartridgeImage(huge), /out of bounds/);
 });

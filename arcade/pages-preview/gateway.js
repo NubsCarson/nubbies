@@ -40,3 +40,56 @@ export async function readFromGateway(path,select,signal){
   }
   return null;
 }
+
+export async function readBinaryFromGateway(path,select,signal,maxBytes=262144){
+  for(const endpoint of endpoints){
+    if(signal?.aborted)return null;
+    try {
+      const timeout=AbortSignal.timeout(4000);
+      const response=await fetch(endpoint+path,{signal:signal?AbortSignal.any([signal,timeout]):timeout});
+      if(!response.ok)continue;
+      const contentLength=Number(response.headers.get("content-length")||0);
+      if(Number.isFinite(contentLength)&&contentLength>maxBytes){
+        await response.body?.cancel();
+        continue;
+      }
+      let bytes;
+      if(response.body&&typeof response.body.getReader==="function"){
+        const reader=response.body.getReader();
+        const chunks=[];
+        let total=0;
+        let overflow=false;
+        try{
+          for(;;){
+            const {done,value}=await reader.read();
+            if(done)break;
+            total+=value.byteLength;
+            if(total>maxBytes){
+              overflow=true;
+              await reader.cancel().catch(()=>{});
+              break;
+            }
+            chunks.push(value);
+          }
+        }finally{
+          reader.releaseLock();
+        }
+        if(overflow)continue;
+        bytes=new Uint8Array(total);
+        let offset=0;
+        for(const chunk of chunks){
+          bytes.set(chunk,offset);
+          offset+=chunk.byteLength;
+        }
+      }else{
+        bytes=new Uint8Array(await response.arrayBuffer());
+        if(bytes.byteLength>maxBytes)continue;
+      }
+      const value=await select(bytes,response.headers.get("content-type")||"");
+      if(value!==null&&value!==undefined)return value;
+    }catch{
+      // Try next gateway endpoint cleanly.
+    }
+  }
+  return null;
+}

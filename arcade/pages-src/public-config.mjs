@@ -110,6 +110,23 @@ export function publicConfig(input){
       }
       image=stem;
     }
+    let imageSignature;
+    if(entry.imageSignature!==undefined){
+      if(!isBase58Bytes(entry.imageSignature,64)){
+        throw Error("Set a valid imageSignature for "+id+".");
+      }
+      imageSignature=entry.imageSignature;
+    }
+    let imageSha256;
+    if(entry.imageSha256!==undefined){
+      if(imageSignature===undefined){
+        throw Error("Set imageSignature alongside imageSha256 for "+id+".");
+      }
+      if(typeof entry.imageSha256!=="string"||!/^[a-f\d]{64}$/.test(entry.imageSha256)){
+        throw Error("Set a valid imageSha256 for "+id+".");
+      }
+      imageSha256=entry.imageSha256;
+    }
     const sanitized={
       filename:entry.filename,
       signature:entry.signature,
@@ -122,6 +139,8 @@ export function publicConfig(input){
     else if(mode==="solo")sanitized.saveMode="auto";
     if(title!==undefined)sanitized.title=title;
     if(image!==undefined)sanitized.image=image;
+    if(imageSignature!==undefined)sanitized.imageSignature=imageSignature;
+    if(imageSha256!==undefined)sanitized.imageSha256=imageSha256;
     cartridges[id]=sanitized;
   }
   return {rpc:rpc.href,wsEndpoint:socket.href,gateway:gateway.href,gatewayFallbacks,test:false,access,...(access==="holders"?{collection:input.collection}:{}),cartridges,iceServers:input.iceServers};
