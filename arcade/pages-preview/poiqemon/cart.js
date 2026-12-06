@@ -138,7 +138,16 @@ function renderConfiguredCarts(config) {
   if (addedSolo) {
     const note = cartTray.querySelector(".cart-access-note");
     if (note) {
-      note.textContent = "Play solo cartridges without a wallet. Two-player games need a Nubbie in each wallet.";
+      const link = document.createElement("a");
+      link.href = "https://inscribe.codes/?view=nft&c=nubbies";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Nubbies NFT";
+      note.replaceChildren(
+        document.createTextNode("Play solo cartridges without a wallet. Two-player games need a "),
+        link,
+        document.createTextNode(" in each wallet."),
+      );
     }
   }
 }

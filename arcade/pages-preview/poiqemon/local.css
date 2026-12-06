@@ -582,9 +582,8 @@ body:not(.holder-view) .page-stack {
   .arcade-layout .arcade-footer button::after { content: ""; position: absolute; inset: -9px 0; }
 }
 
-/* The same stepped cursor marks the next action on the LCD and in the drawer. */
-.arcade-layout #lcd-overlay .lcd-msg-sub:has(.play-with-click)::before,
-.arcade-layout .free-solo::before {
+/* The stepped cursor marks the next action on the LCD. */
+.arcade-layout #lcd-overlay .lcd-msg-sub:has(.play-with-click)::before {
   content: "";
   display: inline-block;
   width: 1em;
@@ -594,10 +593,8 @@ body:not(.holder-view) .page-stack {
   background: currentColor;
   clip-path: polygon(0 0, 25% 0, 25% 12.5%, 50% 12.5%, 50% 25%, 75% 25%, 75% 37.5%, 100% 37.5%, 100% 62.5%, 75% 62.5%, 75% 75%, 50% 75%, 50% 87.5%, 25% 87.5%, 25% 100%, 0 100%);
 }
-.arcade-layout .free-solo::before { width: 13px; height: 13px; }
 @media (prefers-reduced-motion: no-preference) {
-  .arcade-layout:has(#cart-tray[hidden]) #lcd-overlay:not([hidden]):not(:disabled) .lcd-msg-sub:has(.play-with-click)::before,
-  .arcade-layout #cart-tray.show .free-solo::before {
+  .arcade-layout:has(#cart-tray[hidden]) #lcd-overlay:not([hidden]):not(:disabled) .lcd-msg-sub:has(.play-with-click)::before {
     animation: menu-cursor 1.15s steps(2, end) 4;
   }
   @keyframes menu-cursor {
@@ -621,10 +618,12 @@ body:not(.holder-view) .page-stack {
   letter-spacing: .06em; color: #26391a;
 }
 .arcade-layout .cart-access-note { color:#314237; }
+.arcade-layout .cart-access-note a { color:#1f6b3a; font-weight:700; text-decoration:underline; text-underline-offset:2px; }
 .arcade-layout #cart-tray-backdrop.show { background:rgba(16,29,24,.28); backdrop-filter:blur(1px); }
 
 .arcade-layout .cart-id { font: 700 9px/1.1 system-ui,sans-serif; letter-spacing: .02em; color: #f3efe1; }
 .arcade-layout .free-solo { color: #fcf0b0; }
+.arcade-layout .cart[data-link-game] .cart-id { color: #7ef29a; }
 @media (max-width: 760px) {
   .arcade-layout .cart { width: 104px; height: 120px; }
 }
