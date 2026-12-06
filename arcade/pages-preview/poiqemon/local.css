@@ -624,6 +624,29 @@ body:not(.holder-view) .page-stack {
 .arcade-layout .cart-id { font: 700 9px/1.1 system-ui,sans-serif; letter-spacing: .02em; color: #f3efe1; }
 .arcade-layout .free-solo { color: #fcf0b0; }
 .arcade-layout .cart[data-link-game] .cart-id { color: #7ef29a; }
+.arcade-layout .cart-label img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: auto;
+}
 @media (max-width: 760px) {
-  .arcade-layout .cart { width: 104px; height: 120px; }
+  .arcade-layout .cart-tray-cards {
+    --mobile-cart-width: 92px;
+    --mobile-cart-gap: 14px;
+    max-width: calc(3 * var(--mobile-cart-width) + 2 * var(--mobile-cart-gap));
+    margin-inline: auto;
+    gap: var(--mobile-cart-gap);
+  }
+
+  .arcade-layout .cart-tray-cards .cart {
+    width: calc((100% - 2 * var(--mobile-cart-gap)) / 3);
+    height: 120px;
+  }
+}
+@media (max-width: 400px) {
+  .arcade-layout .cart-tray-cards {
+    --mobile-cart-width: 84px;
+    --mobile-cart-gap: 10px;
+  }
 }

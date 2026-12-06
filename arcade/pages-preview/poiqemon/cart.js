@@ -130,7 +130,7 @@ function renderConfiguredCarts(config) {
 
     const badge = document.createElement("span");
     badge.className = isLink ? "cart-id" : "cart-id free-solo";
-    badge.textContent = isLink ? "2 PLAYERS" : "FREE SOLO";
+    badge.textContent = isLink ? (config.access === "holders" ? "2P · HOLDERS" : "2 PLAYERS") : "FREE SOLO";
 
     card.append(top, label, badge);
     cards.append(card);
