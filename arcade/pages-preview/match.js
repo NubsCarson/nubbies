@@ -14,14 +14,30 @@ window.dispatchEvent(new CustomEvent("arcadeconfig",{detail:config}));
 const byId=(id)=>document.getElementById(id);
 const dialog=byId("link-dialog");
 const holderAsset=byId("holder-asset");
+const soloButton=byId("play-solo");
+const matchGuide=byId("match-guide");
 const sramNote=byId("link-sram-note");
 const linkTip=byId("link-tip");
+const autoLinkGames=new Set([...defaultLinkGames,"tetris-dx"]);
+const matchGuides={
+  "mortal-kombat":"Press Start on both title screens. If the title returns after linking, press Start again. Follow the prompts to choose fighters.",
+  "tetris-dx":"Choose VS, set your levels, then press Start on both screens.",
+  "perfect-dark":"Choose a language, then scroll to Multiplayer. The first player to press Start chooses the game and map.",
+  "pokemon-silver-kr":"Save inside the game to keep your progress, including completed trades."
+};
 holderAsset.parentElement.hidden=config.access!=="holders";
 if(config.access==="holders"){
-  document.querySelector(".cart-access-note").hidden=false;
+  const accessNote=document.querySelector(".cart-access-note");
+  if(accessNote)accessNote.hidden=false;
   for(const link of document.querySelectorAll(".cart[data-link-game]")){
-    link.querySelector(".cart-id").textContent="2P · HOLDERS";
-    link.setAttribute("aria-label",link.getAttribute("aria-label")+", Nubbies holders");
+    const badge=link.querySelector(".cart-id");
+    if(badge&&!badge.classList.contains("solo-and-link")){
+      badge.textContent="2P · HOLDERS";
+      const label=link.getAttribute("aria-label")||"";
+      if(label&&!label.includes("Nubbies holders")){
+        link.setAttribute("aria-label",label+", Nubbies holders");
+      }
+    }
   }
 }
 const output=byId("link-status");
@@ -195,11 +211,33 @@ function action(id,handler) {
 function selectGame(id) {
   if(!isConfiguredLinkGame(id,config.cartridges))return;
   game=id;
+  const canPlaySolo=config.cartridges?.[id]?.mode==="solo-and-link";
+  if(soloButton){
+    if(canPlaySolo){
+      soloButton.hidden=false;
+      soloButton.dataset.cartId=id;
+      soloButton.dataset.configCart=id;
+      soloButton.setAttribute("aria-label",gameTitle(id)+", free solo play");
+    }else{
+      soloButton.hidden=true;
+      delete soloButton.dataset.cartId;
+      delete soloButton.dataset.configCart;
+      soloButton.removeAttribute("aria-label");
+    }
+  }
+  byId("create-link").hidden=false;
+  byId("join-link").hidden=true;
   opened(gameTitle(id));
   updateLinkNotes(id,config.cartridges?.[id]?.saveMode==="sram");
-  output.textContent=config.access==="open"
-    ?"Connect your wallet to create an invite."
-    :"Both players need a Nubbie. Connect the wallet that owns yours.";
+  if(canPlaySolo){
+    output.textContent=config.access==="holders"
+      ?"Solo is free with no wallet needed. For two-player, both wallets need a Nubbies NFT."
+      :"Play solo now, or connect your wallet to create a two-player invite.";
+  }else{
+    output.textContent=config.access==="holders"
+      ?"Both players need a Nubbies NFT. Connect the wallet that owns yours."
+      :"Connect your wallet to create an invite.";
+  }
 }
 byId("cart-tray").addEventListener("click",event=>{
   const link=event.target.closest("[data-link-game]");
@@ -211,12 +249,23 @@ byId("cart-tray").addEventListener("click",event=>{
 const selectedGame=new URLSearchParams(location.search).get("game");
 if(!hash.has("offer")&&isConfiguredLinkGame(selectedGame,config.cartridges))selectGame(selectedGame);
 if(hash.has("offer")){
+  if(soloButton){
+    soloButton.hidden=true;
+    delete soloButton.dataset.cartId;
+    delete soloButton.dataset.configCart;
+    soloButton.removeAttribute("aria-label");
+  }
   opened("Join multiplayer");
   updateLinkNotes(null,false);
   byId("create-link").hidden=true;
   byId("join-link").hidden=false;
-  output.textContent=config.access==="holders"?"Join with the wallet that owns your Nubbie.":"Connect your wallet to open the invite.";
+  output.textContent=config.access==="holders"
+    ?"Join with the wallet that owns your Nubbies NFT."
+    :"Connect your wallet to open the invite.";
 }
+window.addEventListener("hashchange",()=>{
+  if(!window.arcadeMatch&&new URLSearchParams(location.hash.slice(1)).has("offer"))location.reload();
+});
 
 function makePeer() {
   peer?.close();
@@ -327,6 +376,10 @@ function showDisplay() {
   byId("open-save-center").hidden=true;
   byId("reset").hidden=true;
   byId("leave-match").hidden=false;
+  if(matchGuide){
+    matchGuide.textContent=Object.hasOwn(matchGuides,game)?matchGuides[game]:"";
+    matchGuide.hidden=!matchGuide.textContent;
+  }
 }
 const resetControls=bindArcadeControls(buttons=>{
   if(role==="host"){
@@ -351,6 +404,7 @@ function bootHost(rom,activeSram) {
   const {signal}=attempt;
   let loaded=0;
   let busy=false;
+  let frameNumber=0;
   linkedWorker.onmessage=({data:message})=>{
     if(worker!==linkedWorker)return;
     if(message.type==="ready"){
@@ -393,11 +447,12 @@ function bootHost(rom,activeSram) {
         return;
       }
       if(++loaded!==2)return;
-      if(defaultLinkGames.includes(game)){
+      if(autoLinkGames.has(game)){
         output.textContent="Opening the two-player mode…";
         void Promise.all([1,2].map(player=>openMultiplayerMode({
           game,player,signal,
           frame:()=>frames[player-1],
+          frameNumber:()=>frameNumber,
           press:(button,pressed)=>{
             if(worker===linkedWorker&&!workerPaused)linkedWorker.postMessage({type:"setInput",player,buttons:pressed?1<<button:0});
           }
@@ -426,6 +481,7 @@ function bootHost(rom,activeSram) {
       requestAnimationFrame(tick);
     } else if(message.type==="frame"){
       busy=false;
+      frameNumber++;
       const [first,second]=message.framebuffers;
       frames[0]=new Uint8ClampedArray(first);
       frames[1]=new Uint8ClampedArray(second);
@@ -654,6 +710,10 @@ function stopLink(){
   }
   byId("link-share").hidden=true;
   byId("link-value").value="";
+  if(matchGuide){
+    matchGuide.textContent="";
+    matchGuide.hidden=true;
+  }
 }
 
 window.addEventListener("pagehide",()=>{

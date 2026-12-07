@@ -624,6 +624,7 @@ body:not(.holder-view) .page-stack {
 .arcade-layout .cart-id { font: 700 9px/1.1 system-ui,sans-serif; letter-spacing: .02em; color: #f3efe1; }
 .arcade-layout .free-solo { color: #fcf0b0; }
 .arcade-layout .cart[data-link-game] .cart-id { color: #7ef29a; }
+.arcade-layout .cart[data-link-game] .cart-id.solo-and-link { color: #7dd3fc; }
 .arcade-layout .cart-label img {
   width: 100%;
   height: 100%;

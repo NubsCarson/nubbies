@@ -226,7 +226,13 @@ test("publicConfig validates extra solo battery-SRAM, solo non-battery, and link
   for (const badId of ["BadUpper", "-leading", "a".repeat(33), "marioland-rev1", "pokemon-red", "lsdj", "personal", "personal-abc"]) {
     assert.throws(() => publicConfig(makeBaseConfig({ [badId]: badEntry })), /Invalid cartridge key/);
   }
-  assert.throws(() => publicConfig(makeBaseConfig({ extra: { ...badEntry, mode: "coop" } })), /Set mode to solo or link/);
+  assert.throws(() => publicConfig(makeBaseConfig({ extra: { ...badEntry, mode: "coop" } })), /Set mode to solo, link, or solo-and-link/);
+  for (const badMode of ["", "solo-link", "2p", 123, null]) {
+    assert.throws(
+      () => publicConfig(makeBaseConfig({ extra: { ...badEntry, mode: badMode } })),
+      /Set mode to solo, link, or solo-and-link/,
+    );
+  }
   assert.throws(() => publicConfig(makeBaseConfig({ extra: { ...badEntry, saveMode: "cloud" } })), /Set saveMode/);
   assert.throws(() => publicConfig(makeBaseConfig({ extra: { ...badEntry, title: "   " } })), /Set a valid title/);
   assert.throws(() => publicConfig(makeBaseConfig({ extra: { ...badEntry, image: "../escape" } })), /Set a valid image name/);
@@ -434,7 +440,18 @@ test("isValidSignalMessage and isConfiguredLinkGame validate default and configu
       size: 32768,
       mode: "link",
     },
+    "tetris-dx": {
+      filename: "tetris-dx.gbc",
+      signature: validSignature,
+      sha256: "3".repeat(64),
+      compression: "gzip",
+      size: 65536,
+      mode: "solo-and-link",
+      title: "Tetris DX",
+    },
   }));
+  assert.equal(cfg.cartridges["tetris-dx"].mode, "solo-and-link");
+  assert.equal(cfg.cartridges["tetris-dx"].saveMode, "auto");
   const now = 1_700_000_000_000;
   const baseMsg = (game, kind = "offer") => ({
     kind,
@@ -443,14 +460,17 @@ test("isValidSignalMessage and isConfiguredLinkGame validate default and configu
     expires: now + 10 * 60 * 1000,
   });
 
-  // Accepts default link games and configured mode="link" cartridges
+  // Accepts default link games and configured mode="link" / mode="solo-and-link" cartridges
   assert.equal(isConfiguredLinkGame("pacman", cfg.cartridges), true);
   assert.equal(isConfiguredLinkGame("deluxe", cfg.cartridges), true);
   assert.equal(isConfiguredLinkGame("duel-link", cfg.cartridges), true);
+  assert.equal(isConfiguredLinkGame("tetris-dx", cfg.cartridges), true);
   assert.equal(isValidSignalMessage(baseMsg("pacman", "offer"), "offer", cfg, now), true);
   assert.equal(isValidSignalMessage(baseMsg("deluxe", "answer"), "answer", cfg, now), true);
   assert.equal(isValidSignalMessage(baseMsg("duel-link", "offer"), "offer", cfg, now), true);
   assert.equal(isValidSignalMessage(baseMsg("duel-link", "answer"), "answer", cfg, now), true);
+  assert.equal(isValidSignalMessage(baseMsg("tetris-dx", "offer"), "offer", cfg, now), true);
+  assert.equal(isValidSignalMessage(baseMsg("tetris-dx", "answer"), "answer", cfg, now), true);
 
   // Rejects solo cartridges, unconfigured games, invalid keys, bad kinds, expired signals, oversized SDP
   assert.equal(isConfiguredLinkGame("marioland", cfg.cartridges), false);
@@ -823,4 +843,87 @@ test("decodeCartridgeImage and decodeCartridgeImagePayload verify raster magic b
   const huge = new Uint8Array(MAX_CARTRIDGE_IMAGE_BYTES + 16);
   huge.set(validPng160x144.subarray(0, 12), 0);
   await assert.rejects(() => decodeCartridgeImage(huge), /out of bounds/);
+});
+
+test("publicConfig accepts solo-and-link mode with default and explicit saveMode", () => {
+  const cfg = publicConfig(makeBaseConfig({
+    "mortal-kombat": {
+      filename: "mortal-kombat.gb",
+      signature: validSignature,
+      sha256: "4".repeat(64),
+      compression: "gzip",
+      size: 65536,
+      mode: "solo-and-link",
+      title: "Mortal Kombat",
+    },
+    "pokemon-silver-kr": {
+      filename: "pokemon-silver-kr.gbc",
+      signature: validSignature,
+      sha256: "5".repeat(64),
+      compression: "brotli",
+      size: 131072,
+      mode: "solo-and-link",
+      saveMode: "sram",
+      title: "Pokemon Silver (Korea)",
+    },
+  }));
+  assert.equal(cfg.cartridges["mortal-kombat"].mode, "solo-and-link");
+  assert.equal(cfg.cartridges["mortal-kombat"].saveMode, "auto");
+  assert.equal(cfg.cartridges["pokemon-silver-kr"].mode, "solo-and-link");
+  assert.equal(cfg.cartridges["pokemon-silver-kr"].saveMode, "sram");
+  assert.equal(isConfiguredLinkGame("mortal-kombat", cfg.cartridges), true);
+  assert.equal(isConfiguredLinkGame("pokemon-silver-kr", cfg.cartridges), true);
+});
+
+test("publicConfig validates optional imageSignature and imageSha256 on default cartridges", async () => {
+  const validPngSha = createHash("sha256").update(validPng160x144).digest("hex");
+  const baseWithImages = makeBaseConfig();
+  for (const id of ["marioland", "pacman", "deluxe"]) {
+    baseWithImages.cartridges[id].imageSignature = validSignature;
+    baseWithImages.cartridges[id].imageSha256 = validPngSha;
+  }
+  const parsed = publicConfig(baseWithImages);
+  for (const id of ["marioland", "pacman", "deluxe"]) {
+    assert.equal(parsed.cartridges[id].imageSignature, validSignature);
+    assert.equal(parsed.cartridges[id].imageSha256, validPngSha);
+  }
+
+  // imageSignature alone (without imageSha256) is allowed on default cartridges
+  const sigOnly = makeBaseConfig();
+  sigOnly.cartridges.marioland.imageSignature = validSignature;
+  const parsedSigOnly = publicConfig(sigOnly);
+  assert.equal(parsedSigOnly.cartridges.marioland.imageSignature, validSignature);
+  assert.equal(Object.hasOwn(parsedSigOnly.cartridges.marioland, "imageSha256"), false);
+
+  // Reject malformed imageSignature, orphan imageSha256, and malformed imageSha256 on every default cartridge
+  for (const id of ["marioland", "pacman", "deluxe"]) {
+    const badSig = makeBaseConfig();
+    badSig.cartridges[id].imageSignature = "not-a-valid-sig";
+    assert.throws(() => publicConfig(badSig), new RegExp(`Set a valid imageSignature for ${id}\\.`));
+
+    const orphanSha = makeBaseConfig();
+    orphanSha.cartridges[id].imageSha256 = validPngSha;
+    assert.throws(() => publicConfig(orphanSha), new RegExp(`Set imageSignature alongside imageSha256 for ${id}\\.`));
+
+    const badSha = makeBaseConfig();
+    badSha.cartridges[id].imageSignature = validSignature;
+    badSha.cartridges[id].imageSha256 = "A".repeat(64);
+    assert.throws(() => publicConfig(badSha), new RegExp(`Set a valid imageSha256 for ${id}\\.`));
+  }
+
+  // stage-public.mjs preserves default cartridge imageSignature + imageSha256 in staged config.json
+  const { temp, mirror } = await createIsolatedArcadeMirror();
+  try {
+    const cfgPath = join(temp, "default-img-cfg.json");
+    const outDir = join(temp, "staged-default-img");
+    await writeFile(cfgPath, JSON.stringify(baseWithImages));
+    execFileSync(process.execPath, [join(mirror, "pages-src", "stage-public.mjs"), cfgPath, outDir], { stdio: "pipe" });
+    const stagedCfg = JSON.parse(await readFile(join(outDir, "config.json"), "utf8"));
+    for (const id of ["marioland", "pacman", "deluxe"]) {
+      assert.equal(stagedCfg.cartridges[id].imageSignature, validSignature);
+      assert.equal(stagedCfg.cartridges[id].imageSha256, validPngSha);
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
 });

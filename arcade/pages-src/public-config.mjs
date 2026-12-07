@@ -34,6 +34,27 @@ function isBase58Bytes(value,length){
   return zeroes+(number===0n?0:Math.ceil(number.toString(16).length/2))===length;
 }
 
+function optionalImageFields(id,entry){
+  let imageSignature;
+  if(entry.imageSignature!==undefined){
+    if(!isBase58Bytes(entry.imageSignature,64)){
+      throw Error("Set a valid imageSignature for "+id+".");
+    }
+    imageSignature=entry.imageSignature;
+  }
+  let imageSha256;
+  if(entry.imageSha256!==undefined){
+    if(imageSignature===undefined){
+      throw Error("Set imageSignature alongside imageSha256 for "+id+".");
+    }
+    if(typeof entry.imageSha256!=="string"||!/^[a-f\d]{64}$/.test(entry.imageSha256)){
+      throw Error("Set a valid imageSha256 for "+id+".");
+    }
+    imageSha256=entry.imageSha256;
+  }
+  return {imageSignature,imageSha256};
+}
+
 export function publicConfig(input){
   if(input.test!==false)throw Error("Set test to false for public staging.");
   const rpc=publicUrl(input.rpc,"https:");
@@ -68,8 +89,12 @@ export function publicConfig(input){
        !/^[a-z0-9][a-z0-9.-]*$/i.test(entry.filename)||entry.filename.includes("..")||!entry.filename.endsWith(extension)){
       throw Error("Set the approved inscription, SHA-256, encoding, and size for "+id+".");
     }
+    const {imageSignature,imageSha256}=optionalImageFields(id,entry);
     const {filename,signature,sha256,size,compression}=entry;
-    cartridges[id]={filename,signature,sha256,size,compression};
+    const sanitized={filename,signature,sha256,size,compression};
+    if(imageSignature!==undefined)sanitized.imageSignature=imageSignature;
+    if(imageSha256!==undefined)sanitized.imageSha256=imageSha256;
+    cartridges[id]=sanitized;
   }
   for(const [id,entry] of Object.entries(inputCartridges)){
     if(Object.hasOwn(assets,id))continue;
@@ -82,9 +107,9 @@ export function publicConfig(input){
        !/^[a-z0-9][a-z0-9.-]*$/i.test(entry.filename)||entry.filename.includes("..")||!/\.(?:gb|gbc)$/i.test(entry.filename)){
       throw Error("Set the approved inscription, SHA-256, encoding, and size for "+id+".");
     }
-    const mode=entry.mode??"solo";
-    if(mode!=="solo"&&mode!=="link"){
-      throw Error("Set mode to solo or link for "+id+".");
+    const mode=entry.mode===undefined?"solo":entry.mode;
+    if(mode!=="solo"&&mode!=="link"&&mode!=="solo-and-link"){
+      throw Error("Set mode to solo, link, or solo-and-link for "+id+".");
     }
     if(entry.saveMode!==undefined&&!["auto","sram","delta"].includes(entry.saveMode)){
       throw Error("Set saveMode to auto, sram, or delta for "+id+".");
@@ -110,23 +135,7 @@ export function publicConfig(input){
       }
       image=stem;
     }
-    let imageSignature;
-    if(entry.imageSignature!==undefined){
-      if(!isBase58Bytes(entry.imageSignature,64)){
-        throw Error("Set a valid imageSignature for "+id+".");
-      }
-      imageSignature=entry.imageSignature;
-    }
-    let imageSha256;
-    if(entry.imageSha256!==undefined){
-      if(imageSignature===undefined){
-        throw Error("Set imageSignature alongside imageSha256 for "+id+".");
-      }
-      if(typeof entry.imageSha256!=="string"||!/^[a-f\d]{64}$/.test(entry.imageSha256)){
-        throw Error("Set a valid imageSha256 for "+id+".");
-      }
-      imageSha256=entry.imageSha256;
-    }
+    const {imageSignature,imageSha256}=optionalImageFields(id,entry);
     const sanitized={
       filename:entry.filename,
       signature:entry.signature,
@@ -136,7 +145,7 @@ export function publicConfig(input){
       mode,
     };
     if(entry.saveMode!==undefined)sanitized.saveMode=entry.saveMode;
-    else if(mode==="solo")sanitized.saveMode="auto";
+    else if(mode!=="link")sanitized.saveMode="auto";
     if(title!==undefined)sanitized.title=title;
     if(image!==undefined)sanitized.image=image;
     if(imageSignature!==undefined)sanitized.imageSignature=imageSignature;

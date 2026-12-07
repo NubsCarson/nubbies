@@ -5,7 +5,9 @@
 #link-dialog .link-note { margin:6px 0 0; font-size:.76rem; line-height:1.4; opacity:.82; }
 #link-dialog label { display:grid; gap:5px; margin:12px 0 6px; font-size:.8rem; }
 #link-dialog input { min-width:0; width:100%; padding:6px; }
-#link-dialog .chain-btn { min-height:36px; }
+#link-dialog :is(.chain-btn,#play-solo) { min-height:36px; }
+#match-guide { width:min(100% - 24px, 380px); margin:12px auto 0; color:#26391a; text-align:center; font:14px/1.45 system-ui,sans-serif; }
+#match-guide[hidden] { display:none; }
 video#lcd { display:block; width:100%; aspect-ratio:160/144; object-fit:contain; image-rendering:pixelated; }
 .upload button[hidden] { display:none; }
 

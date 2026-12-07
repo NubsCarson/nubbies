@@ -11,7 +11,7 @@ export function isConfiguredLinkGame(game,cartridges){
   const entry=cartridges[game];
   if(!entry||typeof entry!=="object")return false;
   if(defaultLinkGames.includes(game))return true;
-  return entry.mode==="link";
+  return entry.mode==="link"||entry.mode==="solo-and-link";
 }
 
 export function isValidSignalMessage(message,kind,config,now=Date.now()){

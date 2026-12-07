@@ -6,6 +6,11 @@ const cartTray = document.getElementById("cart-tray");
 const cartBackdrop = document.getElementById("cart-tray-backdrop");
 const openCartTray = document.getElementById("open-cart-tray");
 const DEFAULT_CONFIG_CARTS = new Set(["marioland", "pacman", "deluxe"]);
+const DEFAULT_CART_BINDINGS = [
+  ["marioland", 'button[data-cart-id="marioland-rev1"]', "Super Mario Land"],
+  ["pacman", 'a[data-link-game="pacman"]', "Pac-Man"],
+  ["deluxe", 'a[data-link-game="deluxe"]', "Super Mario Bros. Deluxe"],
+];
 const CART_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const IMAGE_STEM_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const IMAGE_SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{80,100}$/;
@@ -68,6 +73,9 @@ function buildTextLabel(title) {
 
 function attachInscribedImage(label, id, title) {
   if (typeof window.readArcadeImage !== "function") return;
+  if (label.dataset.inscribedImageBound === id) return;
+  label.dataset.inscribedImageBound = id;
+  const fallbackImg = label.querySelector("img");
   void window.readArcadeImage(id).then((dataUrl) => {
     if (!dataUrl || !label.isConnected) return;
     const img = document.createElement("img");
@@ -76,7 +84,14 @@ function attachInscribedImage(label, id, title) {
     img.height = 144;
     img.alt = "";
     img.addEventListener("error", () => {
-      img.replaceWith(buildTextLabel(title));
+      if (fallbackImg && fallbackImg.getAttribute("src")) {
+        fallbackImg.addEventListener("error", () => {
+          fallbackImg.replaceWith(buildTextLabel(title));
+        }, {once: true});
+        img.replaceWith(fallbackImg);
+      } else {
+        img.replaceWith(buildTextLabel(title));
+      }
     }, {once: true});
     label.replaceChildren(img);
   }).catch(() => {});
@@ -85,11 +100,24 @@ function attachInscribedImage(label, id, title) {
 function renderConfiguredCarts(config) {
   const cards = cartTray.querySelector(".cart-tray-cards");
   if (!cards || !config?.cartridges || typeof config.cartridges !== "object") return;
+  for (const [id, selector, defaultTitle] of DEFAULT_CART_BINDINGS) {
+    const entry = config.cartridges[id];
+    if (!entry || typeof entry !== "object") continue;
+    const hasImageSig = typeof entry.imageSignature === "string" && IMAGE_SIG_PATTERN.test(entry.imageSignature);
+    if (!hasImageSig) continue;
+    const card = cards.querySelector(selector);
+    const label = card?.querySelector(".cart-label");
+    if (!label || label.dataset.inscribedImageBound === id) continue;
+    const fallbackTitle = typeof entry.title === "string" && entry.title.trim() ? entry.title.trim() : defaultTitle;
+    attachInscribedImage(label, id, fallbackTitle);
+  }
   let addedSolo = false;
   for (const [id, entry] of Object.entries(config.cartridges)) {
     if (DEFAULT_CONFIG_CARTS.has(id) || !CART_KEY_PATTERN.test(id) || !entry || typeof entry !== "object") continue;
     if (cards.querySelector('[data-config-cart="' + id + '"]')) continue;
-    const isLink = entry.mode === "link";
+    const canPlaySolo = entry.mode !== "link";
+    const isLink = entry.mode === "link" || entry.mode === "solo-and-link";
+    const isSoloAndLink = entry.mode === "solo-and-link";
     const title = cartDisplayTitle(id, entry);
     const card = document.createElement(isLink ? "a" : "button");
     card.className = "cart";
@@ -97,7 +125,11 @@ function renderConfiguredCarts(config) {
     if (isLink) {
       card.href = "?game=" + encodeURIComponent(id);
       card.dataset.linkGame = id;
-      card.setAttribute("aria-label", title + ", two-player Game Link");
+      const linkAria = isSoloAndLink
+        ? title + ", free solo or two-player Game Link"
+        : title + ", two-player Game Link" + (config.access === "holders" ? ", Nubbies holders" : "");
+      card.setAttribute("aria-label", linkAria);
+      if (canPlaySolo) addedSolo = true;
     } else {
       card.type = "button";
       card.dataset.cartId = id;
@@ -112,7 +144,10 @@ function renderConfiguredCarts(config) {
     const label = document.createElement("span");
     label.className = "cart-label";
     const hasImageSig = typeof entry.imageSignature === "string" && IMAGE_SIG_PATTERN.test(entry.imageSignature);
-    if (typeof entry.image === "string" && IMAGE_STEM_PATTERN.test(entry.image)) {
+    if (hasImageSig) {
+      label.append(buildTextLabel(title));
+      attachInscribedImage(label, id, title);
+    } else if (typeof entry.image === "string" && IMAGE_STEM_PATTERN.test(entry.image)) {
       const img = document.createElement("img");
       img.src = "assets/" + entry.image + ".png";
       img.width = 160;
@@ -120,17 +155,23 @@ function renderConfiguredCarts(config) {
       img.alt = "";
       img.addEventListener("error", () => {
         img.replaceWith(buildTextLabel(title));
-        if (hasImageSig) attachInscribedImage(label, id, title);
       }, {once: true});
       label.append(img);
     } else {
       label.append(buildTextLabel(title));
-      if (hasImageSig) attachInscribedImage(label, id, title);
     }
 
     const badge = document.createElement("span");
-    badge.className = isLink ? "cart-id" : "cart-id free-solo";
-    badge.textContent = isLink ? (config.access === "holders" ? "2P · HOLDERS" : "2 PLAYERS") : "FREE SOLO";
+    if (isSoloAndLink) {
+      badge.className = "cart-id solo-and-link";
+      badge.textContent = "SOLO / 2P";
+    } else if (isLink) {
+      badge.className = "cart-id";
+      badge.textContent = config.access === "holders" ? "2P · HOLDERS" : "2 PLAYERS";
+    } else {
+      badge.className = "cart-id free-solo";
+      badge.textContent = "FREE SOLO";
+    }
 
     card.append(top, label, badge);
     cards.append(card);
@@ -156,6 +197,11 @@ window.renderConfiguredCarts = renderConfiguredCarts;
 window.addEventListener("arcadeconfig", (event) => renderConfiguredCarts(event.detail));
 if (window.arcadeConfig) renderConfiguredCarts(window.arcadeConfig);
 
+const soloButton = document.getElementById("play-solo");
+if (soloButton) {
+  soloButton.addEventListener("click", () => void insertSolo(soloButton));
+}
+
 let inserting = false;
 cartTray.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-cart-id]");
@@ -164,16 +210,23 @@ cartTray.addEventListener("click", (event) => {
 });
 
 async function insertSolo(button) {
-  if (inserting) return;
+  const id = button.dataset.cartId || button.dataset.configCart;
+  if (inserting || !id) return;
+  const linkDialog = document.getElementById("link-dialog");
+  if (window.GB.currentCart() === id) {
+    if (linkDialog?.open) linkDialog.close();
+    else closeTray();
+    return;
+  }
   if (window.GB.currentCart() && !confirm("Switch cartridges? Save any progress you want to keep first.")) return;
   inserting = true;
   cartOverlay.disabled = true;
-  closeTray();
+  if (linkDialog?.open) linkDialog.close();
+  else closeTray();
   const main = cartOverlay.querySelector(".lcd-msg-main"), sub = cartOverlay.querySelector(".lcd-msg-sub");
   main.textContent = "LOADING…";
-  sub.textContent = button.getAttribute("aria-label") || button.textContent.trim();
+  sub.textContent = window.arcadeConfig?.cartridges?.[id]?.title || button.getAttribute("aria-label") || button.textContent.trim();
   try {
-    const id = button.dataset.cartId;
     const configKey = button.dataset.configCart || (id === "marioland-rev1" ? "marioland" : null);
     let file = null;
     if (id === "marioland-rev1") {
@@ -190,10 +243,13 @@ async function insertSolo(button) {
     await binjgbPromise;
     await window.GB.insertCart(id, file);
     cartOverlay.hidden = true;
-    for (const c of cartTray.querySelectorAll("button[data-cart-id]")) {
-      const inserted = c === button;
-      c.disabled = inserted;
-      c.classList.toggle("inserted", inserted);
+    for (const c of cartTray.querySelectorAll(".cart")) {
+      const isInsertedButton = c.matches("button[data-cart-id]") && c.dataset.cartId === id;
+      const isInsertedLink = c.matches("a[data-config-cart]") && c.dataset.configCart === id;
+      if (c.matches("button[data-cart-id]")) {
+        c.disabled = isInsertedButton;
+      }
+      c.classList.toggle("inserted", isInsertedButton || isInsertedLink);
     }
     window.dispatchEvent(new CustomEvent("arcadecartchange", {detail: window.GB.cartMeta?.() ?? null}));
     openCartTray.blur();

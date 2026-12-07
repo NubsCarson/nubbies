@@ -14,7 +14,7 @@ function count(frame,color,left,top,right,bottom) {
 }
 const red=(value)=>(value>>16)>160 && ((value>>8)&255)<125 && (value&255)<75;
 const gold=(value)=>(value>>16)>190 && ((value>>8)&255)>105 && (value&255)<95;
-export async function openMultiplayerMode({game,player,frame,press,signal}) {
+export async function openMultiplayerMode({game,player,frame,frameNumber,press,signal}) {
   async function until(test,description,timeout=16000){
     const deadline=performance.now()+timeout;
     while(performance.now()<deadline){
@@ -25,10 +25,10 @@ export async function openMultiplayerMode({game,player,frame,press,signal}) {
     }
     throw new Error(description);
   }
-  async function tap(key){
+  async function tap(key,duration=160){
     signal?.throwIfAborted();
     press(joypad[key],true);
-    try{await wait(160);}
+    try{await wait(duration);}
     finally{press(joypad[key],false);}
     await wait(175);
   }
@@ -88,6 +88,38 @@ export async function openMultiplayerMode({game,player,frame,press,signal}) {
       catch {await wait(250);}
     }
     if(!course(frame())) throw new Error("Mario Deluxe’s VS course selection did not open.");
+  } else if(game==="tetris-dx") {
+    const title=(screen)=>pixel(screen,9,9)===0x0000ac&&pixel(screen,85,20)===0xffd500;
+    const profile=(screen)=>pixel(screen,9,9)===0xb4008b&&pixel(screen,10,70)===0x00ffac;
+    const keyboard=(screen)=>profile(screen)&&pixel(screen,44,106)===0xffbd00;
+    const linked=(screen)=>pixel(screen,20,132)===0x62ffff&&pixel(screen,80,136)===0x62ffff;
+    const versus=(screen)=>pixel(screen,85,20)===0x00e694&&pixel(screen,10,70)===0x00e694;
+
+    // A fresh cartridge starts on ENTRY. Create a temporary profile in each linked core.
+    await until(screen=>title(screen)&&pixel(screen,44,114)===0,"Tetris DX’s profile entry did not appear.");
+    await tap("a");
+    await until(profile,"Tetris DX’s profile menu did not open.");
+    await tap("a");
+    await until(keyboard,"Tetris DX’s name entry did not open.");
+    if(player===2)await tap("right");
+    await tap("a");
+    await tap("start");
+    await until(screen=>profile(screen)&&!keyboard(screen),"Tetris DX did not save the match profile.");
+    await tap("a");
+    await until(title,"Tetris DX did not return to the title screen.");
+    await tap("down");
+    const linkSelected=(screen)=>title(screen)&&pixel(screen,44,106)===0;
+    await until(screen=>linkSelected(screen)||linked(screen)||versus(screen),"Tetris DX’s 2PLAYER option did not open.");
+    // The original cartridges can miss the link when both confirm on the same frame.
+    if(player===2)await wait(135);
+    if(linkSelected(frame()))await tap("a",player===1?240:105);
+    await until(screen=>linked(screen)||versus(screen),"Tetris DX could not link both cartridges. Try a new invite.");
+    // The selection screen renders before profile exchange finishes. Use cartridge
+    // frames so both players have time to settle even if the tab renders slowly.
+    const confirmFrame=frameNumber()+(player===1?120:138);
+    await until(screen=>versus(screen)||frameNumber()>=confirmFrame,"Tetris DX's profile exchange stalled.");
+    if(linked(frame()))await tap("a",110);
+    await until(versus,"Tetris DX’s VS menu did not open.");
   } else {
     throw new Error("This cartridge has no supported multiplayer mode.");
   }
