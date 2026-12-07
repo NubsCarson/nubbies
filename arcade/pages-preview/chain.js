@@ -114,6 +114,24 @@ function matchesHolder(account,wallet) {
     new PublicKey(bytes.subarray(34,66)).toBase58()===config.collection;
 }
 
+function holderCacheKey(wallet) {
+  return `nubbies.holder-asset:${config.collection}:${wallet.toBase58()}`;
+}
+function readCachedHolder(wallet) {
+  try {
+    const value=localStorage.getItem(holderCacheKey(wallet));
+    return value&&value.trim()?value.trim():null;
+  } catch {
+    return null;
+  }
+}
+function writeCachedHolder(wallet,assetKey) {
+  try { localStorage.setItem(holderCacheKey(wallet),assetKey); } catch {}
+}
+function clearCachedHolder(wallet) {
+  try { localStorage.removeItem(holderCacheKey(wallet)); } catch {}
+}
+
 async function checkAccess(wallet,asset) {
   if(config.access==="open")return;
   if(asset) {
@@ -124,13 +142,90 @@ async function checkAccess(wallet,asset) {
     if(!matchesHolder(account,wallet))throw Error("This wallet does not own that Nubbie.");
     return key.toBase58();
   }
-  const entries=await readConnection.getProgramAccounts(nftProgram,{
-    commitment:"confirmed",dataSlice:{offset:0,length:66},
-    filters:[{memcmp:{offset:1,bytes:wallet.toBase58()}},{memcmp:{offset:34,bytes:config.collection}}]
-  }).catch(()=>{throw Error("Your RPC couldn’t list your NFTs. Enter your Nubbie’s asset address and try again.");});
-  const owned=entries.find(entry=>matchesHolder(entry.account,wallet));
-  if(!owned)throw Error("This wallet does not hold a Nubbie.");
-  return owned.pubkey.toBase58();
+  const cached=readCachedHolder(wallet);
+  if(cached) {
+    let cachedKey=null;
+    try { cachedKey=new PublicKey(cached); }
+    catch { clearCachedHolder(wallet); }
+    if(cachedKey) {
+      try {
+        const account=await readConnection.getAccountInfo(cachedKey,{commitment:"confirmed",dataSlice:{offset:0,length:66}});
+        if(matchesHolder(account,wallet))return cachedKey.toBase58();
+        clearCachedHolder(wallet);
+      } catch {}
+    }
+  }
+  let entries=null;
+  try {
+    entries=await readConnection.getProgramAccounts(nftProgram,{
+      commitment:"confirmed",dataSlice:{offset:0,length:66},
+      filters:[{memcmp:{offset:1,bytes:wallet.toBase58()}},{memcmp:{offset:34,bytes:config.collection}}]
+    });
+  } catch {}
+  if(entries) {
+    const owned=entries.find(entry=>matchesHolder(entry.account,wallet));
+    if(!owned)throw Error("No Nubbies NFT found in this wallet.");
+    const verified=owned.pubkey.toBase58();
+    writeCachedHolder(wallet,verified);
+    return verified;
+  }
+  if(!local) {
+    const endpoints=[...new Set([config.holderLookup,"https://nft.iqlabs.dev"]
+      .filter(url=>typeof url==="string"&&url.trim())
+      .map(url=>url.trim().replace(/\/+$/,"")))];
+    for(const base of endpoints) {
+      let candidateKeys;
+      try {
+        const response=await fetch(`${base}/owner/${wallet.toBase58()}`,{
+          headers:{Accept:"application/json"},
+          signal:AbortSignal.timeout(7000),
+        });
+        if(!response.ok)continue;
+        const json=await response.json();
+        const raw=Array.isArray(json?.assets)
+          ?json.assets
+          :Array.isArray(json?.items)
+            ?json.items.filter(item=>item&&(!item.slug||item.slug==="nubbies")&&typeof item.asset==="string").map(item=>item.asset)
+            :null;
+        if(!raw)continue;
+        const seen=new Set();
+        candidateKeys=[];
+        for(const value of raw) {
+          if(typeof value!=="string")continue;
+          try {
+            const key=new PublicKey(value);
+            const b58=key.toBase58();
+            if(!seen.has(b58)) {
+              seen.add(b58);
+              candidateKeys.push(key);
+            }
+          } catch {}
+        }
+      } catch {
+        continue;
+      }
+      if(!candidateKeys.length)throw Error("No Nubbies NFT found in this wallet.");
+      let accounts;
+      try {
+        accounts=await readConnection.getMultipleAccountsInfo(candidateKeys.slice(0,100),{
+          commitment:"confirmed",dataSlice:{offset:0,length:66}
+        });
+      } catch {
+        continue;
+      }
+      for(let i=0;i<accounts.length;i++) {
+        if(matchesHolder(accounts[i],wallet)) {
+          const verified=candidateKeys[i].toBase58();
+          writeCachedHolder(wallet,verified);
+          return verified;
+        }
+      }
+      throw Error("No Nubbies NFT found in this wallet.");
+    }
+  }
+  const err=Error("Could not auto-detect your Nubbies NFT right now. Try again or enter your asset address manually.");
+  err.code="HOLDER_LOOKUP_UNAVAILABLE";
+  throw err;
 }
 
 export {connection};

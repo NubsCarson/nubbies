@@ -62,6 +62,7 @@ export function publicConfig(input){
   const fallbacks=input.gatewayFallbacks??[];
   if(!Array.isArray(fallbacks)||fallbacks.length>3)throw Error("Use up to three public IQ gateway fallbacks.");
   const gatewayFallbacks=[...new Set(fallbacks.map(url=>publicUrl(url,"https:").href))].filter(url=>url!==gateway.href);
+  const holderLookup=input.holderLookup!==undefined?publicUrl(input.holderLookup,"https:").href.replace(/\/+$/,""):undefined;
   const socket=input.wsEndpoint?publicUrl(input.wsEndpoint,"wss:"):new URL(rpc);
   if(!input.wsEndpoint) {
     socket.protocol="wss:";
@@ -152,5 +153,5 @@ export function publicConfig(input){
     if(imageSha256!==undefined)sanitized.imageSha256=imageSha256;
     cartridges[id]=sanitized;
   }
-  return {rpc:rpc.href,wsEndpoint:socket.href,gateway:gateway.href,gatewayFallbacks,test:false,access,...(access==="holders"?{collection:input.collection}:{}),cartridges,iceServers:input.iceServers};
+  return {rpc:rpc.href,wsEndpoint:socket.href,gateway:gateway.href,gatewayFallbacks,...(holderLookup!==undefined?{holderLookup}:{}),test:false,access,...(access==="holders"?{collection:input.collection}:{}),cartridges,iceServers:input.iceServers};
 }

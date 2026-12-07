@@ -927,3 +927,35 @@ test("publicConfig validates optional imageSignature and imageSha256 on default 
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test("publicConfig validates optional HTTPS holderLookup and strips trailing slashes", () => {
+  const withoutLookup = publicConfig(makeBaseConfig());
+  assert.equal(Object.hasOwn(withoutLookup, "holderLookup"), false);
+
+  const withRootSlash = publicConfig({
+    ...makeBaseConfig(),
+    holderLookup: "https://nubbies-holder-lookup.nubs-28b.workers.dev/",
+  });
+  assert.equal(withRootSlash.holderLookup, "https://nubbies-holder-lookup.nubs-28b.workers.dev");
+
+  const withPathSlashes = publicConfig({
+    ...makeBaseConfig(),
+    holderLookup: "https://lookup.nubbies.site/api///",
+  });
+  assert.equal(withPathSlashes.holderLookup, "https://lookup.nubbies.site/api");
+
+  for (const badUrl of [
+    "http://nubbies-holder-lookup.nubs-28b.workers.dev",
+    "https://127.0.0.1/",
+    "https://[::1]/",
+    "https://user:pass@lookup.nubbies.site/",
+    "https://lookup.nubbies.site/?token=secret",
+    "https://lookup.nubbies.site/#frag",
+    "https://lookup.local/",
+  ]) {
+    assert.throws(
+      () => publicConfig({ ...makeBaseConfig(), holderLookup: badUrl }),
+      /public https: endpoint/,
+    );
+  }
+});

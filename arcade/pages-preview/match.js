@@ -13,6 +13,7 @@ window.renderConfiguredCarts?.(config);
 window.dispatchEvent(new CustomEvent("arcadeconfig",{detail:config}));
 const byId=(id)=>document.getElementById(id);
 const dialog=byId("link-dialog");
+const holderManual=byId("holder-manual");
 const holderAsset=byId("holder-asset");
 const soloButton=byId("play-solo");
 const matchGuide=byId("match-guide");
@@ -25,7 +26,14 @@ const matchGuides={
   "perfect-dark":"Choose a language, then scroll to Multiplayer. The first player to press Start chooses the game and map.",
   "pokemon-silver-kr":"Save inside the game to keep your progress, including completed trades."
 };
-holderAsset.parentElement.hidden=config.access!=="holders";
+function resetHolderManual(){
+  if(holderManual){
+    holderManual.hidden=true;
+    holderManual.open=false;
+  }
+  if(holderAsset)holderAsset.value="";
+}
+resetHolderManual();
 if(config.access==="holders"){
   const accessNote=document.querySelector(".cart-access-note");
   if(accessNote)accessNote.hidden=false;
@@ -185,6 +193,7 @@ function handlePeerDrop(targetChannel,targetPeer,message){
 
 function opened(title) {
   closeTray();
+  resetHolderManual();
   byId("link-title").textContent=title;
   if(!dialog.open) dialog.showModal();
 }
@@ -202,6 +211,15 @@ function action(id,handler) {
     try{await pending;}
     catch(error){
       if(started?.signal.aborted)return;
+      if(error?.code==="HOLDER_LOOKUP_UNAVAILABLE"){
+        if(holderManual){
+          holderManual.hidden=false;
+          holderManual.open=true;
+        }
+      }else if(holderManual){
+        holderManual.hidden=true;
+        holderManual.open=false;
+      }
       if(started&&started===attempt)failLink(error.message);
       else output.textContent=error.message;
     }
@@ -513,7 +531,14 @@ action("create-link",async()=>{
   const sessionAudio=await openMatchAudio();
   if(signal.aborted){sessionAudio.close();return;}
   audio=sessionAudio;
-  const signer=await connectPlayer(holderAsset.value.trim());
+  output.textContent=config.access==="holders"
+    ?"Connecting wallet and verifying your Nubbies NFT..."
+    :"Connecting wallet...";
+  const signer=await connectPlayer(holderManual&&!holderManual.hidden?holderAsset.value.trim():"");
+  if(holderManual){
+    holderManual.hidden=true;
+    holderManual.open=false;
+  }
   if(signal.aborted)return;
   output.textContent="Reading the cartridge inscription…";
   const rom=await (await readCartridge(game)).arrayBuffer();
@@ -567,7 +592,14 @@ action("join-link",async()=>{
   window.GB?.persistActiveSram?.();
   attempt=new AbortController();
   const {signal}=attempt;
-  const signer=await connectPlayer(holderAsset.value.trim());
+  output.textContent=config.access==="holders"
+    ?"Connecting wallet and verifying your Nubbies NFT..."
+    :"Connecting wallet...";
+  const signer=await connectPlayer(holderManual&&!holderManual.hidden?holderAsset.value.trim():"");
+  if(holderManual){
+    holderManual.hidden=true;
+    holderManual.open=false;
+  }
   if(signal.aborted)return;
   const inviteSignature=hash.get("offer");
   const secret=hash.get("key")??"";
