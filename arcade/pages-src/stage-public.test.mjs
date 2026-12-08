@@ -50,8 +50,8 @@ try{
   assert.match(index,/id="solana-rpc"/);
   assert.doesNotMatch(index,/127\.0\.0\.1|local Solana test network|-cart-title\.png|marioland-title\.png/);
   const files=await readdir(output,{recursive:true});
-  assert(!files.some(name=>/(?:\.gbc?$|title\.png$|wallet|rehearse|brotli)/i.test(name)));
-  for(const required of ["connection-settings.js","multiplayer-mode.js","cartridge.js","protocol.js","replies.js","iqpages.json"])assert(files.includes(required));
+  assert(!files.some(name=>name!=="wallet-picker.js"&&/(?:\.gbc?$|title\.png$|wallet|rehearse|brotli)/i.test(name)));
+  for(const required of ["connection-settings.js","multiplayer-mode.js","cartridge.js","protocol.js","replies.js","wallet-picker.js","iqpages.json"])assert(files.includes(required));
   const mixed=structuredClone(dummy);
   mixed.cartridges.deluxe.compression="brotli";
   const compressed=join(temp,"compressed");

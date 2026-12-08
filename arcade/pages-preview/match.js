@@ -5,6 +5,7 @@ import {bindArcadeControls} from "./controls.js";
 import {defaultLinkGames,isConfiguredLinkGame} from "./protocol.js";
 import {formatCartridgeTitle,parseGbHeader} from "./cartridge.js";
 import {MAX_CHANNEL_MESSAGE_CHARS,createMatchSramController,hasMeaningfulSram} from "./sram-store.js";
+import {getDefaultWalletRegistry,renderWalletIconElement} from "./wallet-picker.js";
 
 window.readArcadeCart=readCartridge;
 window.readArcadeImage=readCartridgeImage;
@@ -19,6 +20,14 @@ const soloButton=byId("play-solo");
 const matchGuide=byId("match-guide");
 const sramNote=byId("link-sram-note");
 const linkTip=byId("link-tip");
+const walletNameEl=byId("link-wallet-name");
+const switchWalletBtn=byId("switch-wallet");
+const walletPickerEl=byId("wallet-picker");
+const walletListEl=byId("wallet-list");
+const walletRegistry=getDefaultWalletRegistry();
+let selectedWalletId=null;
+let walletPickerOpen=false;
+let walletBusy=false;
 const autoLinkGames=new Set([...defaultLinkGames,"tetris-dx"]);
 const matchGuides={
   "mortal-kombat":"Press Start on both title screens. If the title returns after linking, press Start again. Follow the prompts to choose fighters.",
@@ -191,9 +200,135 @@ function handlePeerDrop(targetChannel,targetPeer,message){
   }
 }
 
+function syncWalletUI({resetPicker=false}={}) {
+  if(!walletNameEl||!walletPickerEl||!walletListEl||!switchWalletBtn)return [];
+  const wallets=walletRegistry.listWallets();
+  if(!selectedWalletId||!wallets.some(w=>w.id===selectedWalletId)) {
+    const remembered=walletRegistry.getRememberedId();
+    if(remembered&&wallets.some(w=>w.id===remembered)) {
+      selectedWalletId=remembered;
+    } else if(wallets.length===1) {
+      selectedWalletId=wallets[0].id;
+    } else {
+      selectedWalletId=null;
+    }
+  }
+  const active=wallets.find(w=>w.id===selectedWalletId)??null;
+  if(wallets.length===0) {
+    walletPickerOpen=true;
+  } else if(wallets.length>1&&!active) {
+    walletPickerOpen=true;
+  } else if(resetPicker) {
+    walletPickerOpen=false;
+  }
+  if(active) {
+    const label=document.createElement("span");
+    label.className="wallet-selected-label";
+    label.textContent=active.name;
+    walletNameEl.replaceChildren(renderWalletIconElement(document,active),label);
+  } else if(wallets.length>1) {
+    walletNameEl.textContent="Choose a wallet";
+  } else {
+    walletNameEl.textContent="No Solana wallet found";
+  }
+  if(wallets.length===0) {
+    switchWalletBtn.hidden=false;
+    switchWalletBtn.textContent="Refresh";
+    switchWalletBtn.disabled=walletBusy;
+  } else if(wallets.length>1&&!active) {
+    switchWalletBtn.hidden=true;
+  } else {
+    switchWalletBtn.hidden=false;
+    switchWalletBtn.textContent=walletPickerOpen
+      ?"Hide wallets"
+      :(wallets.length>1?"Switch wallet":"Choose wallet");
+    switchWalletBtn.disabled=walletBusy;
+  }
+  walletPickerEl.hidden=!walletPickerOpen;
+  walletListEl.replaceChildren();
+  if(wallets.length===0) {
+    const empty=document.createElement("p");
+    empty.className="wallet-empty";
+    empty.textContent="Install Solflare, Phantom, MetaMask, or Backpack, then tap Refresh.";
+    walletListEl.append(empty);
+  } else {
+    for(const wallet of wallets) {
+      const btn=document.createElement("button");
+      btn.type="button";
+      btn.className="wallet-option";
+      btn.dataset.walletId=wallet.id;
+      btn.setAttribute("aria-pressed",String(wallet.id===selectedWalletId));
+      btn.disabled=walletBusy;
+      const lead=document.createElement("span");
+      lead.className="wallet-option-lead";
+      lead.append(renderWalletIconElement(document,wallet));
+      const name=document.createElement("span");
+      name.className="wallet-option-name";
+      name.textContent=wallet.name;
+      lead.append(name);
+      const meta=document.createElement("span");
+      meta.className="wallet-meta";
+      meta.textContent=wallet.id===selectedWalletId
+        ?"Selected"
+        :(wallet.transport==="standard"?"Wallet Standard":"Browser wallet");
+      btn.append(lead,meta);
+      btn.addEventListener("click",()=>{
+        if(walletBusy)return;
+        selectedWalletId=wallet.id;
+        walletRegistry.setRememberedId(wallet.id);
+        walletPickerOpen=false;
+        syncWalletUI();
+        const isJoin=!byId("join-link").hidden;
+        output.textContent=wallet.name+(isJoin?" selected. Click Connect wallet & join.":" selected. Click Connect wallet & create invite.");
+        (isJoin?byId("join-link"):byId("create-link"))?.focus();
+      });
+      walletListEl.append(btn);
+    }
+  }
+  return wallets;
+}
+
+function resolvePickedWalletId() {
+  const wallets=walletRegistry.discover();
+  syncWalletUI();
+  if(wallets.length===0)return null;
+  if(selectedWalletId&&wallets.some(w=>w.id===selectedWalletId))return selectedWalletId;
+  if(wallets.length===1) {
+    selectedWalletId=wallets[0].id;
+    syncWalletUI();
+    return selectedWalletId;
+  }
+  walletPickerOpen=true;
+  syncWalletUI();
+  output.textContent="Choose a Solana wallet above to continue.";
+  walletListEl?.querySelector(".wallet-option")?.focus();
+  return undefined;
+}
+
+switchWalletBtn?.addEventListener("click",()=>{
+  if(walletBusy)return;
+  const wallets=walletRegistry.discover();
+  if(wallets.length===0) {
+    walletPickerOpen=true;
+    syncWalletUI();
+    return;
+  }
+  walletPickerOpen=!walletPickerOpen;
+  syncWalletUI();
+  if(walletPickerOpen) {
+    walletListEl?.querySelector(".wallet-option")?.focus();
+  }
+});
+
+walletRegistry.subscribe(()=>{
+  if(dialog.open)syncWalletUI();
+});
+
 function opened(title) {
   closeTray();
   resetHolderManual();
+  walletRegistry.discover();
+  syncWalletUI({resetPicker:true});
   byId("link-title").textContent=title;
   if(!dialog.open) dialog.showModal();
 }
@@ -525,6 +660,11 @@ function bootHost(rom,activeSram) {
 
 action("create-link",async()=>{
   if(!game)throw Error("Pick a multiplayer cartridge.");
+  const walletId=resolvePickedWalletId();
+  if(walletId===undefined)return;
+  walletBusy=true;
+  syncWalletUI();
+  try{
   window.GB?.persistActiveSram?.();
   attempt=new AbortController();
   const {signal}=attempt;
@@ -534,7 +674,7 @@ action("create-link",async()=>{
   output.textContent=config.access==="holders"
     ?"Connecting wallet and verifying your Nubbies NFT..."
     :"Connecting wallet...";
-  const signer=await connectPlayer(holderManual&&!holderManual.hidden?holderAsset.value.trim():"");
+  const signer=await connectPlayer(holderManual&&!holderManual.hidden?holderAsset.value.trim():"",{walletId});
   if(holderManual){
     holderManual.hidden=true;
     holderManual.open=false;
@@ -587,15 +727,24 @@ action("create-link",async()=>{
   }
   await connection.setRemoteDescription(response.description);
   waiting("Connecting both players…");
+  }finally{
+    walletBusy=false;
+    syncWalletUI();
+  }
 });
 action("join-link",async()=>{
+  const walletId=resolvePickedWalletId();
+  if(walletId===undefined)return;
+  walletBusy=true;
+  syncWalletUI();
+  try{
   window.GB?.persistActiveSram?.();
   attempt=new AbortController();
   const {signal}=attempt;
   output.textContent=config.access==="holders"
     ?"Connecting wallet and verifying your Nubbies NFT..."
     :"Connecting wallet...";
-  const signer=await connectPlayer(holderManual&&!holderManual.hidden?holderAsset.value.trim():"");
+  const signer=await connectPlayer(holderManual&&!holderManual.hidden?holderAsset.value.trim():"",{walletId});
   if(holderManual){
     holderManual.hidden=true;
     holderManual.open=false;
@@ -686,6 +835,10 @@ action("join-link",async()=>{
   for(const candidate of hostCandidates)await connection.addIceCandidate(candidate);
   await connection.addIceCandidate(null);
   waiting("You’ve joined. Waiting for the host to connect…");
+  }finally{
+    walletBusy=false;
+    syncWalletUI();
+  }
 });
 action("copy-link",async()=>{
   await navigator.clipboard.writeText(byId("link-value").value);

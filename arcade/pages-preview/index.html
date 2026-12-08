@@ -176,12 +176,35 @@
     <p id="link-tip" class="link-note" hidden></p>
     <details id="holder-manual" hidden><summary>Enter Nubbie address manually</summary><label>Nubbie asset address<input id="holder-asset" type="text" autocomplete="off" spellcheck="false" placeholder="Optional fallback if auto-detect is offline"></label></details>
     <button class="metal-btn" type="button" id="play-solo" hidden>Play solo</button>
+    <section id="link-wallet" class="wallet-box" aria-label="Solana wallet">
+      <div class="wallet-bar">
+        <div class="wallet-active">
+          <span class="wallet-k">WALLET</span>
+          <span class="wallet-selected" id="link-wallet-name">Checking wallets...</span>
+        </div>
+        <button class="metal-btn wallet-switch-btn" type="button" id="switch-wallet" hidden>Switch wallet</button>
+      </div>
+      <div id="wallet-picker" class="wallet-picker" hidden>
+        <p class="wallet-picker-title" id="wallet-picker-heading">Choose a wallet</p>
+        <div id="wallet-list" class="wallet-list" role="group" aria-labelledby="wallet-picker-heading"></div>
+      </div>
+    </section>
     <button class="chain-btn" type="button" id="create-link">Connect wallet &amp; create invite</button>
     <button class="chain-btn" type="button" id="join-link" hidden>Connect wallet &amp; join</button>
     <div id="link-share" hidden>
       <label><span id="link-value-label">Invite link</span><input id="link-value" readonly></label>
       <button class="metal-btn" type="button" id="copy-link">Copy</button>
     </div>
+  </div>
+</dialog>
+<dialog id="wallet-dialog" class="modal-window" aria-labelledby="wallet-dialog-title">
+  <div class="modal-titlebar">
+    <span class="modal-title" id="wallet-dialog-title">◆ CHOOSE A WALLET</span>
+    <form method="dialog"><button class="modal-close" aria-label="Close wallet picker">✕</button></form>
+  </div>
+  <div class="modal-body">
+    <p class="wallet-dialog-note">Choose a Solana wallet to connect.</p>
+    <div id="wallet-dialog-list" class="wallet-list" role="group" aria-labelledby="wallet-dialog-title"></div>
   </div>
 </dialog>
 <dialog id="gateway-settings" class="modal-window" aria-labelledby="gateway-title">

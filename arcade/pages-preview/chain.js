@@ -1,9 +1,10 @@
-import {Connection,PublicKey,iq,normalizeSignatureBytes,readSignalFilename} from "./chain-sdk.js";
+import {Connection,PublicKey,Transaction,iq,readSignalFilename} from "./chain-sdk.js";
 import {notifyTableRow,readBinaryFromGateway,readFromGateway} from "./gateway.js";
 import {configureNetwork} from "./connection-settings.js";
 import {MAX_CARTRIDGE_IMAGE_BYTES,decodeCartridge,decodeCartridgeImage,decodeCartridgeImagePayload} from "./cartridge.js";
 import {coreProgramId,isValidSignalMessage,replyRoot,replyTable,signaturePattern} from "./protocol.js";
 import {discoverReply} from "./replies.js";
+import {getDefaultWalletRegistry,promptWalletDialog} from "./wallet-picker.js";
 
 export const config=await fetch(new URL("./config.json",import.meta.url),{cache:"no-cache"}).then(r=>r.json());
 const rpcUrl=new URL(config.rpc);
@@ -229,24 +230,27 @@ async function checkAccess(wallet,asset) {
 }
 
 export {connection};
+const walletRegistry=getDefaultWalletRegistry();
 
-export async function connectWallet() {
-  const wallet=window.phantom?.solana??window.solflare??window.solana;
-  if(!wallet?.connect||!wallet.signTransaction||!wallet.signAllTransactions)throw Error("Open the arcade in a browser with a Solana wallet.");
-  const connected=await wallet.connect();
-  const key=connected?.publicKey??wallet.publicKey;
-  if(!key)throw Error("Select an account in your Solana wallet.");
-  const signer={
-    publicKey:new PublicKey(key.toString()),
-    signTransaction:wallet.signTransaction.bind(wallet),
-    signAllTransactions:wallet.signAllTransactions.bind(wallet),
-    signMessage:typeof wallet.signMessage==="function"?async message=>normalizeSignatureBytes(await wallet.signMessage(message,"utf8")):undefined,
-  };
-  return signer;
+export async function connectWallet(options={}) {
+  const {walletId=null,chooseWallet=false}=typeof options==="string"?{walletId:options}:(options??{});
+  let targetId=walletId;
+  if(!targetId&&chooseWallet) {
+    targetId=await promptWalletDialog(walletRegistry);
+  }
+  try {
+    return await walletRegistry.connect(targetId,{PublicKey,Transaction});
+  } catch(error) {
+    if(!targetId&&error?.code==="WALLET_SELECTION_REQUIRED") {
+      const pickedId=await promptWalletDialog(walletRegistry);
+      return walletRegistry.connect(pickedId,{PublicKey,Transaction});
+    }
+    throw error;
+  }
 }
 
-export async function connectPlayer(asset) {
-  const signer=await connectWallet();
+export async function connectPlayer(asset,options) {
+  const signer=await connectWallet(options);
   signer.nubbie=await checkAccess(signer.publicKey,asset);
   return signer;
 }
