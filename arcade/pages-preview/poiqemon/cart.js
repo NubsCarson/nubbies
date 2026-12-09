@@ -238,7 +238,8 @@ async function insertSolo(button) {
       if (typeof window.readArcadeCart !== "function") throw Error("Arcade is still loading. Try again.");
       file = await window.readArcadeCart(configKey);
     } else {
-      file = await (await import("./library.js")).readGuestCart(id);
+      const loader = window._arcadeModuleLoader || { import: (specifier) => import(specifier) };
+      file = await (await loader.import("./library.js")).readGuestCart(id);
     }
     await binjgbPromise;
     await window.GB.insertCart(id, file);

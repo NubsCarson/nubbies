@@ -1,11 +1,11 @@
 import {Connection,PublicKey,iq,normalizeSignatureBytes,readSignalFilename} from "./chain-sdk.js";
 import {notifyTableRow,readBinaryFromGateway,readFromGateway} from "./gateway.js";
 import {configureNetwork} from "./connection-settings.js";
-import {MAX_CARTRIDGE_IMAGE_BYTES,decodeCartridge,decodeCartridgeImage,decodeCartridgeImagePayload} from "./cartridge.js";
+import {MAX_CARTRIDGE_IMAGE_BYTES,decodeCartridge,decodeCartridgeImage,decodeCartridgeImagePayload,fetchJsonWithRetry} from "./cartridge.js";
 import {coreProgramId,isValidSignalMessage,replyRoot,replyTable,signaturePattern} from "./protocol.js";
 import {discoverReply} from "./replies.js";
 
-export const config=await fetch(new URL("./config.json",import.meta.url),{cache:"no-cache"}).then(r=>r.json());
+export const config=await fetchJsonWithRetry(()=>fetch(new URL("./config.json",import.meta.url),{cache:"no-cache"}));
 const rpcUrl=new URL(config.rpc);
 const local=rpcUrl.hostname==="127.0.0.1"&&location.hostname==="127.0.0.1";
 if(!local&&(rpcUrl.protocol!=="https:"||new URL(config.gateway).protocol!=="https:")) {
