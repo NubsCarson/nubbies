@@ -161,68 +161,6 @@ export async function decodeCartridgeImagePayload(payload,expectedSha256){
   return decodeCartridgeImage(bytes,expectedSha256);
 }
 
-const TRANSIENT_IMPORT_ERROR=/failed to fetch|dynamically imported module|importing a module script failed|load failed|networkerror|network error/i;
-const loadedModules=new Map();
-const inFlightModules=new Map();
-let importRetrySeq=0;
-
-function isRetryableImportError(error){
-  if(!error||error instanceof SyntaxError)return false;
-  const message=typeof error==="string"?error:(error.message||"");
-  return TRANSIENT_IMPORT_ERROR.test(message);
-}
-
-function appendRetryQuery(urlString,retryId){
-  try{
-    const url=new URL(urlString);
-    url.searchParams.set("retry",String(retryId));
-    return url.href;
-  }catch{
-    return urlString+(urlString.includes("?")?"&":"?")+"retry="+retryId;
-  }
-}
-
-export async function importModuleWithRetry(specifier,options={}){
-  const {
-    baseUrl=null,
-    retries=3,
-    baseDelayMs=150,
-    importer=url=>import(url),
-    sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
-    cache=loadedModules,
-  }=options;
-  const primaryUrl=baseUrl?new URL(specifier,baseUrl).href:specifier;
-  if(cache&&cache.has(primaryUrl))return cache.get(primaryUrl);
-  const useInFlight=cache===loadedModules;
-  if(useInFlight&&inFlightModules.has(primaryUrl))return inFlightModules.get(primaryUrl);
-  const task=(async()=>{
-    let lastError;
-    for(let attempt=0;attempt<=retries;attempt++){
-      let targetUrl=primaryUrl;
-      if(attempt>0){
-        await sleep(baseDelayMs*(1<<(attempt-1)));
-        targetUrl=appendRetryQuery(primaryUrl,++importRetrySeq);
-      }
-      try{
-        const mod=await importer(targetUrl);
-        if(cache)cache.set(primaryUrl,mod);
-        return mod;
-      }catch(error){
-        lastError=error;
-        if(attempt===retries||!isRetryableImportError(error))throw error;
-      }
-    }
-    throw lastError;
-  })();
-  if(useInFlight){
-    inFlightModules.set(primaryUrl,task);
-    task.finally(()=>{
-      if(inFlightModules.get(primaryUrl)===task)inFlightModules.delete(primaryUrl);
-    }).catch(()=>{});
-  }
-  return task;
-}
-
 export async function fetchJsonWithRetry(loadResponse,options={}){
   const {
     retries=3,
@@ -256,13 +194,15 @@ export async function decodeCartridge(entry,text,brotliModule) {
   const binary=Uint8Array.from(atob(text),c=>c.charCodeAt(0));
   let bytes;
   if(entry.compression==="brotli"){
-    const brotli=await importModuleWithRetry(new URL("./brotli/brotli_wasm.js",import.meta.url).href);
+    const brotliUrl=new URL("./brotli/brotli_wasm.js",import.meta.url).href;
+    const loader=globalThis._arcadeModuleLoader;
+    const brotli=await (loader?loader.import(brotliUrl):import(brotliUrl));
     for(let attempt=0;;attempt++){
       try{
         await brotli.default(brotliModule);
         break;
       }catch(error){
-        if(attempt>=3||brotliModule!==undefined||!isRetryableImportError(error))throw error;
+        if(attempt>=3||brotliModule!==undefined||!loader?.isRetryableError?.(error))throw error;
         await new Promise(resolve=>setTimeout(resolve,150*(1<<attempt)));
       }
     }

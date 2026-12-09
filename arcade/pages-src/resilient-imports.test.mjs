@@ -11,7 +11,7 @@ import * as cartridgeModule from "../pages-preview/cartridge.js";
 import * as sramStoreModule from "../pages-preview/sram-store.js";
 import * as libraryModule from "../pages-preview/poiqemon/library.js";
 
-const { fetchJsonWithRetry, importModuleWithRetry } = cartridgeModule;
+const { decodeCartridge, fetchJsonWithRetry } = cartridgeModule;
 const arcadeDir = fileURLToPath(new URL("..", import.meta.url));
 const playerJsPath = join(arcadeDir, "pages-preview", "poiqemon", "player.js");
 const chainJsPath = join(arcadeDir, "pages-preview", "chain.js");
@@ -145,11 +145,10 @@ function createPlayerHarness({
     cloneNode() { return canvas; },
     replaceWith() {},
   };
-  const listeners = [];
   const intervals = [];
   const win = {
     arcadeConfig,
-    addEventListener(type, fn) { listeners.push({ type, fn }); },
+    addEventListener() {},
     removeEventListener() {},
   };
   const doc = {
@@ -537,7 +536,14 @@ test("player.js auto-recovers from poisoned ES module rejection cache via unique
   assert.equal(new Set(retryIds).size, retryIds.length, "Every retry attempt must use a unique retry query param");
 });
 
-test("importModuleWithRetry handles Chromium, Safari, and Firefox fetch errors, preserves ?v= hashes, and fails fast on non-network errors", async () => {
+test("window._arcadeModuleLoader handles Chromium, Safari, and Firefox fetch errors, preserves ?v= hashes, fails fast on non-network errors, and backs cartridge.js brotli decode", async () => {
+  const source = await readFile(playerJsPath, "utf8");
+  const { window: win } = createPlayerHarness({
+    source,
+    arcadeConfig: undefined,
+    importHandler: () => { throw new Error("unexpected default import"); },
+  });
+  const importModuleWithRetry = win._arcadeModuleLoader.import;
   const delays = [];
   const urls = [];
   const poisoned = new Set();
@@ -651,6 +657,40 @@ test("importModuleWithRetry handles Chromium, Safari, and Firefox fetch errors, 
   assert.equal(sharedAttempts, 6);
   const sharedRetryIds = sharedSeen.map((u) => new URL(u).searchParams.get("retry")).filter(Boolean);
   assert.equal(new Set(sharedRetryIds).size, sharedRetryIds.length);
+
+  // Verify cartridge.js::decodeCartridge delegates brotli module loading and WASM retry checks to globalThis._arcadeModuleLoader
+  const rawPayload = Uint8Array.from([1, 2, 3, 4]);
+  let delegatedUrl = null;
+  let wasmInitAttempts = 0;
+  const prevLoader = globalThis._arcadeModuleLoader;
+  globalThis._arcadeModuleLoader = {
+    async import(url) {
+      delegatedUrl = url;
+      return {
+        async default() {
+          if (++wasmInitAttempts === 1) throw new TypeError("Failed to fetch");
+        },
+        BrotliStreamResultCode: { ResultSuccess: 1 },
+        DecompressStream: class {
+          decompress() { return { code: 1, buf: rawPayload, free() {} }; }
+          free() {}
+        },
+      };
+    },
+    isRetryableError: win._arcadeModuleLoader.isRetryableError,
+  };
+  try {
+    const out = await decodeCartridge(
+      { compression: "brotli", size: rawPayload.length, sha256: sha256Hex(rawPayload) },
+      Buffer.from(rawPayload).toString("base64"),
+    );
+    assert.deepEqual(out, rawPayload);
+    assert.match(delegatedUrl, /\/brotli\/brotli_wasm\.js$/);
+    assert.equal(wasmInitAttempts, 2);
+  } finally {
+    if (prevLoader === undefined) delete globalThis._arcadeModuleLoader;
+    else globalThis._arcadeModuleLoader = prevLoader;
+  }
 });
 
 test("fetchJsonWithRetry recovers config.json from status:0 network drops, 5xx, and truncated JSON, while failing fast on 404", async () => {

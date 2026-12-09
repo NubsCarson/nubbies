@@ -265,9 +265,8 @@ async function importModuleWithRetry(specifier, {
 }
 
 const arcadeModuleLoader = {
-  import(specifier, options) {
-    return importModuleWithRetry(specifier, options);
-  },
+  import: importModuleWithRetry,
+  isRetryableError: isRetryableImportError,
 };
 window._arcadeModuleLoader = arcadeModuleLoader;
 
