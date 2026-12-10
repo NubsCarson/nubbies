@@ -161,13 +161,51 @@ export async function decodeCartridgeImagePayload(payload,expectedSha256){
   return decodeCartridgeImage(bytes,expectedSha256);
 }
 
+export async function fetchJsonWithRetry(loadResponse,options={}){
+  const {
+    retries=3,
+    baseDelayMs=150,
+    sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
+  }=options;
+  let lastError;
+  for(let attempt=0;attempt<=retries;attempt++){
+    if(attempt>0)await sleep(baseDelayMs*(1<<(attempt-1)));
+    try{
+      const response=await loadResponse(attempt);
+      if(!response||!response.ok){
+        const status=response?.status??0;
+        const err=Error("Could not load JSON ("+status+").");
+        if(status!==0&&status!==408&&status!==429&&status<500){
+          err.nonRetryable=true;
+        }
+        throw err;
+      }
+      return await response.json();
+    }catch(error){
+      lastError=error;
+      if(error?.nonRetryable||attempt===retries)throw error;
+    }
+  }
+  throw lastError;
+}
+
 export async function decodeCartridge(entry,text,brotliModule) {
   if(typeof text!=="string"||text.length>entry.size*2)throw Error("Invalid cartridge payload.");
   const binary=Uint8Array.from(atob(text),c=>c.charCodeAt(0));
   let bytes;
   if(entry.compression==="brotli"){
-    const brotli=await import("./brotli/brotli_wasm.js");
-    await brotli.default(brotliModule);
+    const brotliUrl=new URL("./brotli/brotli_wasm.js",import.meta.url).href;
+    const loader=globalThis._arcadeModuleLoader;
+    const brotli=await (loader?loader.import(brotliUrl):import(brotliUrl));
+    for(let attempt=0;;attempt++){
+      try{
+        await brotli.default(brotliModule);
+        break;
+      }catch(error){
+        if(attempt>=3||brotliModule!==undefined||!loader?.isRetryableError?.(error))throw error;
+        await new Promise(resolve=>setTimeout(resolve,150*(1<<attempt)));
+      }
+    }
     const stream=new brotli.DecompressStream();
     try{
       const result=stream.decompress(binary,entry.size+1);

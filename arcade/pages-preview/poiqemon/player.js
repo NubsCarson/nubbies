@@ -196,6 +196,80 @@ async function makeSaveReference(cartId, romBuffer) {
     mod._free(ptr);
   }
 }
+const GUEST_CART_IDS = new Set(["pokemon-red", "lsdj"]);
+const TRANSIENT_IMPORT_ERROR = /failed to fetch|dynamically imported module|importing a module script failed|load failed|networkerror|network error/i;
+const PLAYER_SCRIPT_URL = (typeof document !== "undefined" && (
+  document.currentScript?.src ||
+  document.querySelector?.('script[src*="poiqemon/player.js"]')?.src
+)) || (typeof location !== "undefined" ? new URL("poiqemon/", location.href).href : null);
+const _loadedModules = new Map();
+const _inFlightModules = new Map();
+let _importRetrySeq = 0;
+
+function isRetryableImportError(error) {
+  if (!error || error instanceof SyntaxError) return false;
+  const message = typeof error === "string" ? error : (error.message || "");
+  return TRANSIENT_IMPORT_ERROR.test(message);
+}
+
+function appendImportRetry(urlString, retryId) {
+  try {
+    const url = new URL(urlString);
+    url.searchParams.set("retry", String(retryId));
+    return url.href;
+  } catch {
+    return urlString + (urlString.includes("?") ? "&" : "?") + "retry=" + retryId;
+  }
+}
+
+async function importModuleWithRetry(specifier, {
+  baseUrl = PLAYER_SCRIPT_URL,
+  retries = 3,
+  baseDelayMs = 150,
+  importer = (url) => import(url),
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  cache = _loadedModules,
+} = {}) {
+  const primaryUrl = baseUrl ? new URL(specifier, baseUrl).href : specifier;
+  if (cache && cache.has(primaryUrl)) return cache.get(primaryUrl);
+  const useInFlight = cache === _loadedModules;
+  if (useInFlight && _inFlightModules.has(primaryUrl)) return _inFlightModules.get(primaryUrl);
+  const task = (async () => {
+    let lastError;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      let targetUrl = primaryUrl;
+      if (attempt > 0) {
+        await sleep(baseDelayMs * (1 << (attempt - 1)));
+        targetUrl = appendImportRetry(primaryUrl, ++_importRetrySeq);
+      }
+      try {
+        const mod = await importer(targetUrl);
+        if (cache) cache.set(primaryUrl, mod);
+        return mod;
+      } catch (error) {
+        lastError = error;
+        if (attempt === retries || !isRetryableImportError(error)) {
+          throw error;
+        }
+      }
+    }
+    throw lastError;
+  })();
+  if (useInFlight) {
+    _inFlightModules.set(primaryUrl, task);
+    task.finally(() => {
+      if (_inFlightModules.get(primaryUrl) === task) _inFlightModules.delete(primaryUrl);
+    }).catch(() => {});
+  }
+  return task;
+}
+
+const arcadeModuleLoader = {
+  import: importModuleWithRetry,
+  isRetryableError: isRetryableImportError,
+};
+window._arcadeModuleLoader = arcadeModuleLoader;
+
 // Public emulator control surface.
 window.GB = {
   async saveReference() {
@@ -239,20 +313,31 @@ window.GB = {
   // guarantee a clean slate (binjgb's internal state doesn't fully reset
   // between two Emulator instances in the same module).
   async insertCart(cartId, localFile) {
-    const [{guestCarts}, {formatCartridgeTitle, parseGbHeader, resolveSaveSlot}, sramStore] = await Promise.all([
-      import("./library.js"),
-      import("../cartridge.js"),
-      import("../sram-store.js"),
+    const [{formatCartridgeTitle, parseGbHeader, resolveSaveSlot}, sramStore] = await Promise.all([
+      arcadeModuleLoader.import("../cartridge.js"),
+      arcadeModuleLoader.import("../sram-store.js"),
     ]);
     _sramStore = sramStore;
     let configured = null;
-    if (cartId !== "marioland-rev1" && !Object.hasOwn(guestCarts, cartId)) {
-      const cartridges = window.arcadeConfig?.cartridges ?? (await import("../chain.js")).config?.cartridges;
+    let guestCart = null;
+    if (cartId !== "marioland-rev1") {
+      let cartridges = window.arcadeConfig?.cartridges ?? null;
+      if (!cartridges && !GUEST_CART_IDS.has(cartId)) {
+        cartridges = (await arcadeModuleLoader.import("../chain.js")).config?.cartridges ?? null;
+      }
       const entry = cartridges && Object.hasOwn(cartridges, cartId) ? cartridges[cartId] : null;
-      if (!entry || ["marioland", "pacman", "deluxe"].includes(cartId) || entry.mode === "link") {
+      if (entry) {
+        if (["marioland", "pacman", "deluxe"].includes(cartId) || entry.mode === "link") {
+          throw Error("Unknown cartridge.");
+        }
+        configured = entry;
+      } else if (GUEST_CART_IDS.has(cartId)) {
+        const {guestCarts} = await arcadeModuleLoader.import("./library.js");
+        guestCart = guestCarts && Object.hasOwn(guestCarts, cartId) ? guestCarts[cartId] : null;
+        if (!guestCart) throw Error("Unknown cartridge.");
+      } else {
         throw Error("Unknown cartridge.");
       }
-      configured = entry;
     }
     let romBuffer;
     if (localFile) {
@@ -270,7 +355,7 @@ window.GB = {
     const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
     const expected = cartId === "marioland-rev1"
       ? "49fbd2f61f953d5ef28cab73e357e524c3009ad19fcf30f6a9ee0ae273be41dc"
-      : guestCarts[cartId]?.hash ?? configured?.sha256;
+      : guestCart?.hash ?? configured?.sha256;
     if (expected && hash !== expected) {
       throw new Error("This file is a different cartridge revision");
     }

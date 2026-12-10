@@ -168,7 +168,8 @@ async function chainAction(button, operation) {
   if (saving || button.disabled) return;
   saving = true; updateSaveView();
   try {
-    const api = await import("./chain-save.js");
+    const loader = window._arcadeModuleLoader || { import: (specifier) => import(specifier) };
+    const api = await loader.import("./chain-save.js");
     const signatures = document.getElementById("sc-signatures");
     signatures.textContent = "0";
     const wallet = await api.openSaveWallet((count, size) => {
