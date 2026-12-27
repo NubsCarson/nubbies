@@ -155,20 +155,6 @@ async function checkAccess(wallet,asset) {
       } catch {}
     }
   }
-  let entries=null;
-  try {
-    entries=await readConnection.getProgramAccounts(nftProgram,{
-      commitment:"confirmed",dataSlice:{offset:0,length:66},
-      filters:[{memcmp:{offset:1,bytes:wallet.toBase58()}},{memcmp:{offset:34,bytes:config.collection}}]
-    });
-  } catch {}
-  if(entries) {
-    const owned=entries.find(entry=>matchesHolder(entry.account,wallet));
-    if(!owned)throw Error("No Nubbies NFT found in this wallet.");
-    const verified=owned.pubkey.toBase58();
-    writeCachedHolder(wallet,verified);
-    return verified;
-  }
   if(!local) {
     const endpoints=[...new Set([config.holderLookup,"https://nft.iqlabs.dev"]
       .filter(url=>typeof url==="string"&&url.trim())
@@ -222,6 +208,20 @@ async function checkAccess(wallet,asset) {
       }
       throw Error("No Nubbies NFT found in this wallet.");
     }
+  }
+  let entries=null;
+  try {
+    entries=await readConnection.getProgramAccounts(nftProgram,{
+      commitment:"confirmed",dataSlice:{offset:0,length:66},
+      filters:[{memcmp:{offset:1,bytes:wallet.toBase58()}},{memcmp:{offset:34,bytes:config.collection}}]
+    });
+  } catch {}
+  if(entries) {
+    const owned=entries.find(entry=>matchesHolder(entry.account,wallet));
+    if(!owned)throw Error("No Nubbies NFT found in this wallet.");
+    const verified=owned.pubkey.toBase58();
+    writeCachedHolder(wallet,verified);
+    return verified;
   }
   const err=Error("Could not auto-detect your Nubbies NFT right now. Try again or enter your asset address manually.");
   err.code="HOLDER_LOOKUP_UNAVAILABLE";
