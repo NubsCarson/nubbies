@@ -305,5 +305,5 @@ export async function sweepBurner(connection, burner, toPubkey) {
       return amount;
     }
   }
-  return 0;
+  throw Error("Refund transfer expired twice.");
 }

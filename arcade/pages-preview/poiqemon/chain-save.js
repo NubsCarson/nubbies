@@ -134,6 +134,14 @@ async function compressedState(game, slot) {
   return gzipBase64(payload);
 }
 
+async function returnUnusedSol(burner, wallet) {
+  try {
+    return await sweepBurner(connection, burner, wallet.publicKey) ? ". Unused SOL returned." : "";
+  } catch {
+    return ". Could not confirm the return of unused SOL. Save to chain again to retry.";
+  }
+}
+
 export async function saveToChain(game, wallet, report) {
   const slot = saveSlot(game);
   const slotPath = slot.path;
@@ -147,7 +155,9 @@ export async function saveToChain(game, wallet, report) {
   const hasRepo = repos.some(r => r.name === repoName);
   const head = hasRepo ? await readLatestCommit(ref) : null;
   const tree = head ? await loadTree(head.treeTxId) : {};
-  if (tree[slotPath]?.hash === await digest(content)) return "This checkpoint is already saved.";
+  if (tree[slotPath]?.hash === await digest(content)) {
+    return "This checkpoint is already saved" + (await returnUnusedSol(burner, wallet) || ".");
+  }
   // IQ Git commits a full file tree. Preserve any other games in the repo.
   const files = Object.create(null);
   for (const [path, entry] of Object.entries(tree)) if (path !== slotPath) {
@@ -172,11 +182,10 @@ export async function saveToChain(game, wallet, report) {
     hasRepo,
   });
   report("Approve one funding transfer in your wallet. Unused SOL returns automatically.", compressedBytes);
-  await topUpBurner(connection, wallet.fundingWallet, burner.publicKey, estimate.target, estimate.rentMin);
-
   const client = new GitClient({ connection, signer: burner, speed: "heavy" });
   let commit;
   try {
+    await topUpBurner(connection, wallet.fundingWallet, burner.publicKey, estimate.target, estimate.rentMin);
     if (estimate.needRepoSetup) {
       report("Setting up your on-chain save repository...", compressedBytes);
       await client.createRepo({
@@ -191,15 +200,12 @@ export async function saveToChain(game, wallet, report) {
       throw Error("Cartridge changed. Save the current game again.");
     }
     commit = await client.commit(repoName, "Save " + window.GB.currentCart(), files);
-  } finally {
-    try {
-      if (commit) report("Returning unused SOL to your wallet...", compressedBytes);
-      await sweepBurner(connection, burner, wallet.publicKey);
-    } catch {
-      // Best effort: never mask a landed checkpoint or write error if refund confirmation stalls.
-    }
+  } catch (error) {
+    const refund = await returnUnusedSol(burner, wallet);
+    throw refund ? Error(error.message.replace(/\.$/, "") + refund, { cause: error }) : error;
   }
-  return "Saved on Solana · " + commit.id.slice(0, 8);
+  report("Returning unused SOL to your wallet...", compressedBytes);
+  return "Saved on Solana · " + commit.id.slice(0, 8) + await returnUnusedSol(burner, wallet);
 }
 
 export async function loadFromChain(game, wallet, report) {

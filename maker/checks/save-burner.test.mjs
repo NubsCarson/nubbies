@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import {
   ComputeBudgetProgram,
   Keypair,
@@ -308,4 +312,129 @@ test("topUpBurner skips when funded, preserves Solflare ComputeBudget guards, an
     /Insufficient SOL/,
   );
   assert.equal(prompts, 0);
+});
+
+test("a failed refund is reported, retried by the next save, and only ever paid to the funding wallet", async t => {
+  const preview = new URL("../../arcade/pages-preview/", import.meta.url);
+  const dir = await mkdtemp(join(tmpdir(), "nubbies-refund-test-"));
+  const main = Keypair.generate();
+  const target = 56_000_000;
+  const balances = new Map([[main.publicKey.toBase58(), 500_000_000]]);
+  const balance = key => balances.get(key.toBase58()) ?? 0;
+  const transfers = [];
+  let network = "up";
+  let burner;
+  let tree = {};
+  const connection = {
+    async getBalance(key) { return balance(key); },
+    async getMinimumBalanceForRentExemption() { return 329_600; },
+    async getLatestBlockhash() { return { blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 1 }; },
+    async sendRawTransaction(raw) {
+      const tx = Transaction.from(raw);
+      assert.ok(tx.verifySignatures());
+      const [from, to] = tx.instructions[0].keys.map(({ pubkey }) => pubkey);
+      const refund = !from.equals(main.publicKey);
+      if (refund) {
+        burner = from;
+        assert.ok(to.equals(main.publicKey));
+        if (network === "refund send fails") throw Error("RPC unavailable");
+        if (network === "refund expires") return "expired";
+      }
+      const lamports = Number(tx.instructions[0].data.readBigUInt64LE(4));
+      balances.set(from.toBase58(), balance(from) - lamports - TX_FEE);
+      balances.set(to.toBase58(), balance(to) + lamports);
+      transfers.push(refund ? "refund" : "fund");
+      return refund ? "refund" : "fund";
+    },
+    async confirmTransaction({ signature }) {
+      if (signature === "expired") throw Object.assign(Error("expired"), { name: "TransactionExpiredBlockheightExceededError" });
+      if (signature === "fund" && network === "funding check fails") throw Error("429 Too Many Requests");
+      return { value: { err: null } };
+    },
+    async getSignatureStatuses() { return { value: [null] }; },
+  };
+  const digest = async text => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
+  globalThis.__refundTest = {
+    connection,
+    connectWallet: async () => ({
+      publicKey: main.publicKey,
+      signMessage: deterministicSign(new Uint8Array(32)),
+      signTransaction: async tx => { tx.sign(main); return tx; },
+      signAllTransactions: async txs => txs,
+    }),
+    readTree: () => tree,
+    async commit(signer, files) {
+      balances.set(signer.publicKey.toBase58(), balance(signer.publicKey) - 30_000_000);
+      tree = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([path, content]) => [path, { hash: await digest(content) }])));
+      return { id: "abcdef1234" };
+    },
+  };
+  await mkdir(join(dir, "poiqemon"));
+  for (const file of ["poiqemon/chain-save.js", "cartridge.js", "protocol.js", "sram-store.js", "gateway.js"]) {
+    await cp(new URL(file, preview), join(dir, file));
+  }
+  await writeFile(join(dir, "package.json"), '{"type":"module"}');
+  await writeFile(join(dir, "chain.js"), "export const { connectWallet, connection } = globalThis.__refundTest;");
+  await writeFile(join(dir, "chain-sdk.js"), `
+    const world = globalThis.__refundTest;
+    export * from ${JSON.stringify(new URL("../../arcade/pages-src/save-burner.mjs", import.meta.url).href)};
+    export { batchWallet } from ${JSON.stringify(new URL("./batch-wallet.mjs", import.meta.url).href)};
+    export const estimateSaveCost = async () => ({ target: ${target}, rentMin: 329600, needRepoSetup: false });
+    export class GitClient {
+      constructor({ signer }) { this.signer = signer; }
+      commit(name, message, files) { return world.commit(this.signer, files); }
+    }
+    export const commitTableRef = () => "ref";
+    export const readOwnerRepos = async () => [{ name: "nubbies-arcade-saves" }];
+    export const readLatestCommit = async () => ({ id: "head", treeTxId: "tree" });
+    export const loadTree = async () => world.readTree();
+    export const loadBlob = async () => "";
+    export const setGatewayUrls = () => {};
+  `);
+
+  const savedWindow = globalThis.window;
+  const savedLocation = globalThis.location;
+  const ram = new Uint8Array(8192).fill(7);
+  const game = { getExtRam: () => ram };
+  globalThis.location = { origin: "https://nubbies.sol.site" };
+  globalThis.window = {
+    getEmulator: () => game,
+    GB: { currentCart: () => "demo", cartMeta: () => ({ id: "demo", slot: { path: "sram-v1/demo.sav.gz", kind: "sram" } }) },
+  };
+  try {
+    const { openSaveWallet, saveToChain } = await import(pathToFileURL(join(dir, "poiqemon/chain-save.js")).href);
+    const wallet = await openSaveWallet(() => {});
+    const status = [];
+    const save = () => saveToChain(game, wallet, text => status.push(text));
+
+    network = "refund send fails";
+    assert.match(await save(), /^Saved on Solana · abcdef12\. .*unused SOL.*again/i);
+    assert.ok(balance(burner) > 0);
+
+    t.mock.method(globalThis, "setTimeout", run => { queueMicrotask(run); });
+    network = "refund expires";
+    assert.match(await save(), /^This checkpoint is already saved\. .*unused SOL.*again/i);
+    t.mock.restoreAll();
+    assert.ok(balance(burner) > 0);
+
+    network = "up";
+    await save();
+    assert.equal(balance(burner), 0);
+    await save();
+    assert.deepEqual(transfers, ["fund", "refund"]);
+
+    ram[0] = 8;
+    network = "funding check fails";
+    await assert.rejects(save, /429 Too Many Requests/);
+    assert.equal(balance(burner), 0);
+    network = "up";
+    assert.match(await save(), /^Saved on Solana · abcdef12/);
+    assert.equal(balance(burner), 0);
+    assert.deepEqual(transfers, ["fund", "refund", "fund", "refund", "fund", "refund"]);
+  } finally {
+    globalThis.window = savedWindow;
+    globalThis.location = savedLocation;
+    delete globalThis.__refundTest;
+    await rm(dir, { recursive: true, force: true });
+  }
 });
