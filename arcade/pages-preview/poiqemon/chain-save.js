@@ -181,7 +181,7 @@ export async function saveToChain(game, wallet, report) {
     treeBytes,
     hasRepo,
   });
-  report("Approve one funding transfer in your wallet. Unused SOL returns automatically.", compressedBytes);
+  report("Approve one funding transfer of up to " + (estimate.target / 1e9).toFixed(4) + " SOL in your wallet. Unused SOL returns automatically.", compressedBytes);
   const client = new GitClient({ connection, signer: burner, speed: "heavy" });
   let commit;
   try {

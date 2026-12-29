@@ -409,6 +409,7 @@ test("a failed refund is reported, retried by the next save, and only ever paid 
 
     network = "refund send fails";
     assert.match(await save(), /^Saved on Solana · abcdef12\. .*unused SOL.*again/i);
+    assert.match(status.join(), /0\.0560 SOL/);
     assert.ok(balance(burner) > 0);
 
     t.mock.method(globalThis, "setTimeout", run => { queueMicrotask(run); });
