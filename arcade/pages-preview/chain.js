@@ -190,7 +190,7 @@ async function checkAccess(wallet,asset) {
       } catch {
         continue;
       }
-      if(!candidateKeys.length)throw Error("No Nubbies NFT found in this wallet.");
+      if(!candidateKeys.length)continue;
       let accounts;
       try {
         accounts=await readConnection.getMultipleAccountsInfo(candidateKeys.slice(0,100),{
@@ -206,7 +206,6 @@ async function checkAccess(wallet,asset) {
           return verified;
         }
       }
-      throw Error("No Nubbies NFT found in this wallet.");
     }
   }
   let entries=null;

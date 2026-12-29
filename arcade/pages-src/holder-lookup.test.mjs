@@ -275,29 +275,38 @@ test("uncached holder check queries holderLookup worker first and skips getProgr
   }
 });
 
-test("uncached non-holder stops cleanly after worker HTTP 200 empty response without calling getProgramAccounts", async () => {
-  let gpaCalls = 0;
-  const { mod, restore } = await loadChainHarness({
-    config: basePublicConfig,
-    fetchImpl: async (url) => {
-      assert.equal(url, `${WORKER_URL}/owner/${WALLET_A}`);
-      return { ok: true, status: 200, json: async () => ({ assets: [] }) };
-    },
-    rpcImpl: {
-      getAccountInfo: async () => null,
-      getMultipleAccountsInfo: async () => [],
-      getProgramAccounts: async () => {
-        gpaCalls++;
-        throw Error("-32602 Indexed requests require a personal token");
+test("a new holder missing from the lookup is checked on chain, and a non-holder is still refused", async () => {
+  const visit = async (searchChain, asset) => {
+    const { mod, restore } = await loadChainHarness({
+      config: basePublicConfig,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ assets: [] }) }),
+      rpcImpl: {
+        getAccountInfo: async (key) => ({
+          owner: new key.constructor(CORE_PROGRAM),
+          data: makeCoreAccountData(key.toBase58() === ASSET_A ? WALLET_A : ASSET_A, COLLECTION),
+        }),
+        getMultipleAccountsInfo: async () => [],
+        getProgramAccounts: async (program) => searchChain().map(([owner, collection]) => ({
+          pubkey: new program.constructor(ASSET_A),
+          account: { owner: program, data: makeCoreAccountData(owner, collection) },
+        })),
       },
-    },
-  });
-  try {
-    await assert.rejects(() => mod.connectPlayer(), /No Nubbies NFT found in this wallet\./);
-    assert.equal(gpaCalls, 0);
-  } finally {
-    await restore();
+    });
+    try {
+      return (await mod.connectPlayer(asset)).nubbie;
+    } finally {
+      await restore();
+    }
+  };
+  assert.equal(await visit(() => [[WALLET_A, COLLECTION]]), ASSET_A);
+  for (const found of [[], [[ASSET_A, COLLECTION]], [[WALLET_A, ASSET_A]]]) {
+    await assert.rejects(visit(() => found), /No Nubbies NFT found in this wallet\./);
   }
+
+  const searchRefused = () => { throw Error("-32602 Indexed requests require a personal token"); };
+  await assert.rejects(visit(searchRefused), { code: "HOLDER_LOOKUP_UNAVAILABLE" });
+  assert.equal(await visit(searchRefused, ASSET_A), ASSET_A);
+  await assert.rejects(visit(searchRefused, COLLECTION), /does not own that Nubbie/);
 });
 
 test("falls back to nft.iqlabs.dev then getProgramAccounts only when worker endpoints fail", async () => {
