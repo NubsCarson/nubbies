@@ -575,3 +575,59 @@ test("stage-public.mjs stages and topologically versions sram-store.js across al
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test("a match never replaces Guest's battery save with a blank one, and still saves real progress", async () => {
+  const link = (guestSave) => {
+    const storage = createMemoryStorage();
+    if (guestSave) saveLocalSram("duel-link", shaA, guestSave, storage);
+    const toHost = [];
+    const toGuest = [];
+    const options = { cartId: "duel-link", romSha256: shaA };
+    const host = createMatchSramController({
+      ...options, role: "host", storage: createMemoryStorage(),
+      sendMessage: (msg) => { toGuest.push(msg); return true; },
+    });
+    const guest = createMatchSramController({
+      ...options, role: "guest", storage,
+      sendMessage: (msg) => { toHost.push(msg); return true; },
+    });
+    guest.sendInitialSram();
+    return {
+      host, guest,
+      deliverToHost: () => toHost.splice(0).forEach((msg) => host.handlePeerMessage(msg)),
+      deliverToGuest: () => toGuest.splice(0).forEach((msg) => guest.handlePeerMessage(msg)),
+      saved: () => loadLocalSram("duel-link", shaA, storage),
+    };
+  };
+  const p1 = makePatternBytes(8192, 0x11);
+  const realSave = makePatternBytes(8192, 0x22);
+  const newGame = new Uint8Array(8192);
+  newGame[100] = 1;
+
+  const slow = link(realSave);
+  const received = await slow.host.waitForGuestSram(20);
+  assert.equal(received, null);
+  await slow.host.seedInitialP2(received);
+  slow.deliverToHost();
+  await slow.host.handleWorkerSram([p1, newGame]);
+  await slow.host.flushCached({ sendToPeer: true });
+  slow.host.flushCachedSync({ sendToPeer: true });
+  slow.deliverToGuest();
+  assert.deepEqual(slow.saved(), realSave);
+
+  const blank = link(realSave);
+  blank.guest.handlePeerEvent({ type: "peerSram", sram: "AA==" });
+  sendSramPayload((msg) => blank.guest.handlePeerMessage(msg), "peerSram", new Uint8Array(8192));
+  assert.deepEqual(blank.saved(), realSave);
+
+  for (const guestSave of [realSave, null]) {
+    const match = link(guestSave);
+    match.deliverToHost();
+    await match.host.seedInitialP2(await match.host.waitForGuestSram(5000));
+    const traded = (guestSave ?? newGame).slice();
+    traded[500] ^= 0xff;
+    await match.host.handleWorkerSram([p1, traded]);
+    match.deliverToGuest();
+    assert.deepEqual(match.saved(), traded);
+  }
+});

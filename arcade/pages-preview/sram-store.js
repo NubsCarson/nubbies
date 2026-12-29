@@ -343,6 +343,7 @@ export function createMatchSramController({
   // Host-only state (P1 belongs strictly to Host storage; P2 belongs strictly to Guest over WebRTC).
   let guestInitialSettled = false;
   let guestInitialBytes = null;
+  let guestAnswered = false;
   const guestWaiters = new Set();
 
   let lastP1Fingerprint = null;
@@ -459,6 +460,7 @@ export function createMatchSramController({
       if (res.complete) {
         const clean = res.bytes && hasMeaningfulSram(res.bytes) ? res.bytes : null;
         // Strict isolation: Host NEVER writes Guest's SRAM to Host storage.
+        guestAnswered = true;
         settleGuestInitial(clean);
       }
       return res;
@@ -468,7 +470,7 @@ export function createMatchSramController({
       return { handled: false };
     }
     const res = receiver.accept(event);
-    if (res.complete && res.bytes instanceof Uint8Array && res.bytes.length > 0 && res.bytes.length <= MAX_SRAM_BYTES) {
+    if (res.complete && hasMeaningfulSram(res.bytes)) {
       if (res.b64 !== lastGuestSavedB64) {
         if (saveOwnSram(res.bytes)) {
           lastGuestSavedB64 = res.b64;
@@ -524,7 +526,7 @@ export function createMatchSramController({
       }
     }
 
-    if (sendToPeer && p2Bytes && (hasMeaningfulSram(p2Bytes) || p2HadSavedSram)) {
+    if (sendToPeer && guestAnswered && p2Bytes && (hasMeaningfulSram(p2Bytes) || p2HadSavedSram)) {
       const fp2 = await sramFingerprint(p2Bytes);
       if (fp2 !== lastP2Fingerprint && (force || lastP2SendAt === 0 || ts - lastP2SendAt >= minSyncIntervalMs)) {
         // Strict isolation: Host sends P2 SRAM ONLY to Guest and NEVER writes P2 to Host storage.
@@ -586,7 +588,7 @@ export function createMatchSramController({
         p1Saved = true;
       }
     }
-    if (sendToPeer && latestP2Bytes && (hasMeaningfulSram(latestP2Bytes) || p2HadSavedSram)) {
+    if (sendToPeer && guestAnswered && latestP2Bytes && (hasMeaningfulSram(latestP2Bytes) || p2HadSavedSram)) {
       const b64 = encodeSramBase64(latestP2Bytes);
       if (b64 !== lastP2B64) {
         const delivery = sendSramPayload(sendMessage, "peerSram", latestP2Bytes, ++transferSeq);
