@@ -37,12 +37,15 @@
   let contact;
   let lastHover = -Infinity;
   const toggles = [...document.querySelectorAll("[data-sound-toggle], #sound-toggle")];
+  const arcadeDial = document.getElementById("volume-dial");
   const targets = "button, a[href], summary, select, #lock-limbs, #trait-search, #edition-number, #cart-tray-backdrop, [role=tab], [role=button]";
   const routeLinks = "a[data-sound-route], a.launch, a.maker-home, a.arcade-back";
 
   function refresh() {
     for (const toggle of toggles) {
-      toggle.title = enabled ? "Mute interface sounds" : "Unmute interface sounds";
+      const sounds = arcadeDial ? "game and interface sounds" : "interface sounds";
+      toggle.title = (enabled ? "Mute " : "Unmute ") + sounds;
+      if (arcadeDial) toggle.setAttribute("aria-label", "Game and interface sounds");
       toggle.setAttribute("aria-pressed", String(enabled));
     }
     for (const route of document.querySelectorAll("a[data-sound-route]")) {
@@ -51,6 +54,7 @@
       route.href = next.href;
     }
     if (output) output.gain.value = enabled ? .9 : 0;
+    arcadeDial?.dispatchEvent(new CustomEvent("arcadesound", { detail: enabled }));
   }
 
   function unlock() {

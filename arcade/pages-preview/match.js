@@ -85,9 +85,6 @@ let hostFlushInFlight=null;
 let guestFlushWaiter=null;
 let leavingMatch=false;
 const volumeDial=byId("volume-dial");
-volumeDial.addEventListener("arcadevolume",({detail})=>{
-  if(remoteVideo) remoteVideo.volume=detail;
-});
 const viewA = () => document.querySelector("#lcd");
 
 async function sha256Hex(buffer){
@@ -647,22 +644,27 @@ action("join-link",async()=>{
     const current=viewA();
     const video=document.createElement("video");
     video.id="lcd";
-    video.autoplay=true;
     video.playsInline=true;
+    function retryGuestAudio(){
+      if(video.muted&&Number(volumeDial.dataset.volume)>0)playGuestVideo();
+    }
+    function playGuestVideo(){
+      const level=Number(volumeDial.dataset.volume??.5);
+      video.muted=level===0;
+      video.volume=level;
+      void video.play().catch(()=>{
+        if(signal.aborted||video.muted)return;
+        video.muted=true;
+        void video.play().catch(()=>{});
+        document.querySelector(".touchpad").addEventListener("pointerup",retryGuestAudio,{once:true,signal});
+        document.addEventListener("keydown",retryGuestAudio,{once:true,signal});
+      });
+    }
     video.srcObject=streams[0];
     current.replaceWith(video);
     remoteVideo=video;
-    video.volume=Number(volumeDial.dataset.volume??.5);
-    void video.play().catch(()=>{
-      if(signal.aborted)return;
-      output.textContent="Use the volume dial to start game audio.";
-      video.muted=true;
-      void video.play().catch(()=>{});
-      volumeDial.addEventListener("click",()=>{
-        video.muted=false;
-        void video.play().catch(()=>{});
-      },{once:true,signal});
-    });
+    volumeDial.addEventListener("arcadevolume",playGuestVideo,{signal});
+    playGuestVideo();
   };
   // Gather our answer without starting checks against the host while its reply is writing to Solana.
   const hostCandidates=[];

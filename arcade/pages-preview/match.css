@@ -9,7 +9,17 @@
 #holder-manual summary { cursor:pointer; opacity:.82; user-select:none; }
 #holder-manual label { margin:8px 0 0; }
 #link-dialog :is(.chain-btn,#play-solo) { min-height:36px; }
-#match-guide { width:min(100% - 24px, 380px); margin:12px auto 0; color:#26391a; text-align:center; font:14px/1.45 system-ui,sans-serif; }
+#match-guide {
+  box-sizing:border-box;
+  width:min(100% - 32px, 400px);
+  margin:0 auto 16px;
+  padding:8px 12px;
+  border-radius:4px;
+  background:#e6ede1ed;
+  color:var(--portal-ink);
+  text-align:center;
+  font:14px/1.45 system-ui,sans-serif;
+}
 #match-guide[hidden] { display:none; }
 video#lcd { display:block; width:100%; aspect-ratio:160/144; object-fit:contain; image-rendering:pixelated; }
 .upload button[hidden] { display:none; }

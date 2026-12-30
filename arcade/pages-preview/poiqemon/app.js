@@ -16,9 +16,15 @@
 // through our GainNode before reaching the destination.
 // ---------------------------------------------------------------
 const VOLUME_STEPS = [0, 0.25, 0.5, 0.75, 1.0];
+const volumeDial = document.getElementById("volume-dial");
 let volumeStep = 2; // default 50% — users can turn the dial down if noisy
+let soundEnabled = true;
 let _masterGain = null;
 let _gbCtx = null;
+
+function gameVolume() {
+  return soundEnabled ? VOLUME_STEPS[volumeStep] : 0;
+}
 
 // Wait for binjgb's AudioContext (Audio.ctx) to be available, then
 // hook ONLY that context's destination connections. Limiting to the
@@ -29,7 +35,7 @@ function _ensureMasterGain() {
     if (typeof Audio !== "undefined" && Audio && Audio.ctx) _gbCtx = Audio.ctx;
     if (!_gbCtx) return null;
     _masterGain = _gbCtx.createGain();
-    _masterGain.gain.value = VOLUME_STEPS[volumeStep];
+    _masterGain.gain.value = gameVolume();
     _masterGain.connect(_gbCtx.destination);
     _installHookForCtx(_gbCtx);
     return _masterGain;
@@ -81,20 +87,18 @@ function setKnobRotation() {
   knob.style.transform = `rotate(${angle}deg)`;
 }
 function applyVolume() {
+  const level = gameVolume();
   const g = _ensureMasterGain();
-  if (g) {
-    const now = _gbCtx.currentTime || 0;
-    try { g.gain.setValueAtTime(VOLUME_STEPS[volumeStep], now); }
-    catch { g.gain.value = VOLUME_STEPS[volumeStep]; }
-  }
+  if (g) g.gain.value = level;
   setKnobRotation();
-  const dial=document.getElementById("volume-dial");
-  dial.dataset.volume=VOLUME_STEPS[volumeStep];
-  dial.dispatchEvent(new CustomEvent("arcadevolume",{detail:VOLUME_STEPS[volumeStep]}));
-  console.log("[volume] step=" + volumeStep + " gain=" + VOLUME_STEPS[volumeStep] +
-              " masterGain=" + (!!_masterGain) + " ctx=" + (!!_gbCtx));
+  volumeDial.dataset.volume = level;
+  volumeDial.dispatchEvent(new CustomEvent("arcadevolume", { detail: level }));
 }
-document.getElementById("volume-dial").addEventListener("click", () => {
+volumeDial.addEventListener("arcadesound", ({ detail }) => {
+  soundEnabled = detail;
+  applyVolume();
+});
+volumeDial.addEventListener("click", () => {
   _ensureMasterGain();
   if (_gbCtx && _gbCtx.state === "suspended") _gbCtx.resume();
   volumeStep = (volumeStep + 1) % VOLUME_STEPS.length;
@@ -111,7 +115,6 @@ document.getElementById("reset").addEventListener("click", async () => {
   }
 });
 
-const volumeDial = document.getElementById("volume-dial");
 volumeDial.addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
